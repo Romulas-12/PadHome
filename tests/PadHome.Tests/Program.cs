@@ -61,22 +61,13 @@ Check("disconnect while held is not a press", Run(reset, (None, 5000), (None, 60
 Check("menu direction repeats while held", Run(New(), (PadButtons.Down, 0), (PadButtons.Down, 440), (PadButtons.Down, 451), (PadButtons.Down, 500), (PadButtons.Down, 572), (None, 600)) == "Down,Down,Down");
 Check("menu accept does not repeat", Run(New(), (PadButtons.Cross, 0), (PadButtons.Cross, 900), (None, 1000)) == "Accept");
 
-bool Near(double a, double b) => Math.Abs(a - b) < 0.5;
-var center = CardLayout.Card(2, 2, 1600, 900); var next = CardLayout.Card(3, 2, 1600, 900); var previous = CardLayout.Card(1, 2, 1600, 900);
-Check("selected card is centered", Near(center.X + center.Width / 2, 800) && Near(center.Width, 809.6) && Near(center.Width / center.Height * 9, 16));
-Check("neighbours are smaller and symmetric", next.Width < center.Width && Near(next.X + next.Width / 2 - 800, 800 - previous.X - previous.Width / 2));
-Check("neighbour is partly on screen", next.X > center.X + center.Width && next.X < 1600 && next.X + next.Width > 1600);
-var fit = CardLayout.Fit(new Box(100, 100, 160, 90), 100, 100);
-Check("window keeps its shape in a card", Near(fit.Width, 90) && Near(fit.Height, 90) && Near(fit.X, 135) && Near(fit.Y, 100));
-
-var grid = new TileGrid([3, 9], 4);   // закріплені: 1 стовпець; усі: 3 стовпці по 4, 4, 1
-Check("tiles fill columns top to bottom", grid.Place(0) == (0, 0, 0) && grid.Place(2) == (0, 0, 2) && grid.Place(3) == (1, 1, 0) && grid.Place(11) == (1, 3, 0));
-Check("down stops at the end of a column", grid.Go(2, Move.Down) == 2 && grid.Go(6, Move.Down) == 6 && grid.Go(3, Move.Down) == 4);
-Check("right crosses into the next group", grid.Go(1, Move.Right) == 4 && grid.Go(4, Move.Left) == 1);
-Check("short column takes its last tile", grid.Go(6, Move.Left) == 2 && grid.Go(10, Move.Right) == 11);
-Check("edges stay put", grid.Go(0, Move.Left) == 0 && grid.Go(11, Move.Right) == 11 && grid.Go(0, Move.Up) == 0);
-Check("page jump", grid.Go(0, Move.Right, 5) == 11);
-Check("empty and missing groups", new TileGrid([0], 4).Go(0, Move.Down) == 0 && new TileGrid([0, 2], 4).Go(0, Move.Down) == 1);
+var grid = new TileGrid([3, 9], 4);   // закріплені: 1 ряд; усі: 3 ряди по 4, 4, 1
+Check("tiles fill rows left to right", grid.Place(0) == (0, 0, 0) && grid.Place(2) == (0, 2, 0) && grid.Place(3) == (1, 0, 1) && grid.Place(11) == (1, 0, 3));
+Check("right stops at the end of a row", grid.Go(2, Move.Right) == 2 && grid.Go(6, Move.Right) == 6 && grid.Go(3, Move.Right) == 4);
+Check("down crosses into the next group", grid.Go(1, Move.Down) == 4 && grid.Go(4, Move.Up) == 1);
+Check("short row takes its last tile", grid.Go(6, Move.Up) == 2 && grid.Go(10, Move.Down) == 11);
+Check("edges stay put", grid.Go(0, Move.Left) == 0 && grid.Go(3, Move.Left) == 3 && grid.Go(11, Move.Down) == 11 && grid.Go(0, Move.Up) == 0);
+Check("empty and missing groups", new TileGrid([0], 4).Go(0, Move.Down) == 0 && new TileGrid([0, 6], 4).Go(0, Move.Down) == 4);
 Check("previous window skips the current one", WindowOrder.Previous([1, 2, 3], 1) == 2);
 Check("from an unlisted window to the last one", WindowOrder.Previous([1, 2], 9) == 1);
 Check("no other window", WindowOrder.Previous([1], 1) is null && WindowOrder.Previous<int>([], 1) is null);
@@ -205,6 +196,29 @@ var mine = ExtensionSpec.Parse("""{ "name": { "uk": "Моє", "en": "Mine" }, "c
 Check("extension", mine.NameUk == "Моє" && mine.NameEn == "Mine" && mine.Cursor.SequenceEqual(["radio.exe"]));
 Check("empty extension", ExtensionSpec.Parse("{}", "x") is null);
 Check("usual cursor apps", CursorApps.Has(CursorApps.Usual, [], [], "C:\\x\\MSEDGE.EXE", null) && !CursorApps.Has(CursorApps.Usual, [], [], "wow.exe", null));
+
+string Json(string tag = "v1.2.3", string? url = null, string? digest = null, string extra = "") => System.Text.Json.JsonSerializer.Serialize(new { tag_name = tag, body = "### Українською\r\n- Нове\r\n### English\r\n- New\r\n- More", assets = new[] { new { name = "PadHome-1.2.3.zip", size = 10, browser_download_url = url ?? "https://github.com/Romulas-12/PadHome/releases/download/v1.2.3/PadHome-1.2.3.zip", digest = digest ?? "sha256:" + new string('a', 64) } } })[..^1] + extra + "}";
+Check("release", Release.Parse(Json()) is { Size: 10 } made1 && made1.Version == new Version(1, 2, 3) && made1.News(true).SequenceEqual(["Нове"]) && made1.News(false).SequenceEqual(["New", "More"]));
+Check("release must be ready and verifiable", new[] { Json("v1.2.4"), Json("1.2.3"), Json("v1.2.3-beta"), Json(url: "https://example.com/PadHome-1.2.3.zip"), Json(url: "http://github.com/Romulas-12/PadHome/releases/download/v1.2.3/PadHome-1.2.3.zip"), Json(digest: ""), Json(digest: "md5:1"), Json(extra: ", \"draft\": true"), Json(extra: ", \"prerelease\": true"), "[]", "{", "{}" }.All(j => Release.Parse(j) is null));
+
+var temp = Directory.CreateTempSubdirectory("padhome-test").FullName;
+(string File, Release Release) Pack(string version, string name = "PadHome", string entry = "PadHome.exe")
+{
+    var file = Path.Combine(temp, Guid.NewGuid() + ".zip");
+    using (var zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create))
+        foreach (var (path, text) in new[] { (entry, "exe"), ("AppxManifest.xml", $"<Identity Name=\"{name}\" Publisher=\"CN=PadHome\" Version=\"{version}\" />") })
+            using (var w = new StreamWriter(zip.CreateEntry(path).Open())) w.Write(text);
+    var bytes = File.ReadAllBytes(file);
+    return (file, new(new Version(1, 2, 3), "", "", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.Length, ""));
+}
+bool Refused((string File, Release Release) p) { try { UpdateFiles.Unpack(p.File, Path.Combine(temp, "root"), p.Release); return false; } catch (Exception e) when (e is InvalidDataException or IOException) { return !Directory.Exists(Path.Combine(temp, "root", "1.2.3")); } }
+Check("update with another version or name is refused", Refused(Pack("1.2.4.0")) && Refused(Pack("1.2.3.0", "Other")) && Refused(Pack("1.2.3.0", entry: "Else.exe")));
+Check("update cannot write outside its folder", Refused(Pack("1.2.3.0", entry: "../../evil.exe")) && !File.Exists(Path.Combine(temp, "evil.exe")));
+var good = Pack("1.2.3.0");
+Check("changed file is refused", Refused((good.File, good.Release with { Sha256 = new string('0', 64) })) && Refused((good.File, good.Release with { Size = 1 })));
+Check("update is unpacked next to other versions", UpdateFiles.Unpack(good.File, Path.Combine(temp, "root"), good.Release) is var made && File.Exists(Path.Combine(made, "PadHome.exe")) && !Directory.Exists(made + ".new") && Path.GetFileName(made) == "1.2.3");
+Directory.Delete(temp, true);
+Check("one previous version is kept", UpdateFiles.Old(["a/0.9.0", "a/0.10.0", "a/0.2.0", "a/1.0.0", "a/1.1.0", "a/notes"], new(1, 0, 0)).SequenceEqual(["a/0.9.0", "a/0.2.0"]));
 
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

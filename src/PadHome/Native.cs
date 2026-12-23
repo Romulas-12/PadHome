@@ -49,7 +49,6 @@ internal static class Native
         }
     }
 
-    [DllImport("api-ms-win-gaming-experience-l1-1-0.dll")] private static extern int SetGamingFullScreenExperience(bool active);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int GetCurrentPackageFullName(ref int length, [Out] char[]? name);
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
 
@@ -57,26 +56,7 @@ internal static class Native
     public static bool Packaged { get; } = IsPackaged();
     private static bool IsPackaged() { int length = 0; return GetCurrentPackageFullName(ref length, null) != 15700; }   // APPMODEL_ERROR_NO_PACKAGE
 
-    /// <summary>Виходить із повноекранного режиму Windows. Офіційний виклик дозволено лише застосункам із пакета, тому інакше Win+F11.</summary>
-    public static bool LeaveXboxMode()
-    {
-        if (Packaged)
-        {
-            try
-            {
-                int result = SetGamingFullScreenExperience(false);
-                if (result == 0) return true;
-                Log.Write($"Вихід із повноекранного режиму: 0x{result:X8}");
-            }
-            catch (EntryPointNotFoundException) { }
-        }
-        return ToggleXboxMode();
-    }
-
     private const ushort WinKey = 0x5B;
-
-    /// <summary>Win+F11: офіційного виклику для ввімкнення режиму Xbox Windows не дає.</summary>
-    public static bool ToggleXboxMode() => Press((WinKey, false), (0x7A, false), (0x7A, true), (WinKey, true));
 
     /// <summary>У режимі Xbox клавіша Win відкриває й закриває системний перемикач вікон.</summary>
     public static bool TapWin() => Press((WinKey, false), (WinKey, true));

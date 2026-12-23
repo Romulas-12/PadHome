@@ -24,7 +24,7 @@ internal static class Artwork
     };
     private static readonly HashSet<string> Tried = [];   // невдале завантаження повторюємо лише після перезапуску
 
-    /// <summary>Параметр запуску; крім нього, завантаження вимикають у налаштуваннях.</summary>
+    /// <summary>Вимикається параметром запуску.</summary>
     public static bool Allowed { get; set; } = true;
 
     /// <summary>Теки з картинками гри: своя, потім завантажена.</summary>

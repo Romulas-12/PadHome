@@ -2,14 +2,14 @@
 
 [Українською](README.uk.md)
 
-A home screen, window switcher and Start for Windows 11 that you drive with a DualSense controller, so a PC under the TV feels like a console.
+A home screen and Start for Windows 11 that you drive with a DualSense controller, so a PC under the TV feels like a console.
 
-**Status: early.** The home screen, the switcher and Start work. An installer is not written yet. The interface is in English and Ukrainian.
+**Status: early.** The home screen and Start work. An installer is not written yet. The interface is in English and Ukrainian.
 
 ## What it does
 
 - **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game.
-- **Switcher:** a large live preview of the current window, its neighbours at the sides, volume, clock, and buttons for Start, the desktop and power.
+- **Power:** sleep, restart, shut down, switch user and sign out from the top right corner. In Xbox mode Windows has its own power menu, so PadHome hides this one.
 - **Stores:** the Steam store opens in Big Picture. Battle.net has no controller support, so there the right stick moves the cursor, R2 clicks, the left stick scrolls, △ opens the touch keyboard and ○ is Esc. Signing in and buying always happen in the stores themselves.
 - **Start:** tiles for the installed apps, with your pinned ones first.
 - **Themes:** the default one follows the colour and the light or dark mode of Windows, at once when you change them. You can add your own or someone else's: colours, layout, background and animation in one small file. See [themes](themes/README.md).
@@ -26,16 +26,16 @@ A home screen, window switcher and Start for Windows 11 that you drive with a Du
 
 | Controller | Keyboard | Action |
 |---|---|---|
-| PS | Ctrl+Alt+Home, Ctrl+Alt+M | open or close the switcher |
+| PS | Ctrl+Alt+Home, Ctrl+Alt+M | to the home screen, and from it back to the previous window |
 | PS twice | | previous window |
 | PS held | | home screen |
 | D-pad, left stick | arrows | move |
 | ✕ | Enter | select |
 | ○ | Esc | back |
-| □ | Delete | close the window (press twice); on the Games screen add to or remove from favourites; in Start pin or unpin |
+| □ | Delete | on the Games screen add to or remove from favourites; in Start pin or unpin |
 | L1, R1 | Page Up, Page Down | switch between Games and Start |
 
-In the Windows full screen experience (Xbox mode) the PS button opens the Windows switcher, and PadHome translates DualSense for it.
+PadHome has no window switcher of its own. In the Windows full screen experience (Xbox mode) the PS button opens the Windows switcher, and PadHome translates DualSense for it.
 
 ## Requirements
 
@@ -53,9 +53,9 @@ dotnet run --project tests/PadHome.Tests
 dotnet run --project src/PadHome
 ```
 
-PadHome opens the home screen. `--background` only waits for the PS button; `--open` and `--open-start` open the switcher or Start. To quit, open the switcher and choose Quit PadHome in the power menu.
+PadHome opens the home screen. `--background` only waits for the PS button; `--open-start` opens Start. To quit, choose Quit PadHome in the power menu.
 
-Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. PadHome goes online for one thing only: it downloads artwork for known Battle.net games, once, from Blizzard's image server. To turn that off, start it with `--no-downloads`.
+Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. PadHome goes online for two things: it downloads artwork for known Battle.net games, once, from Blizzard's image server (`--no-downloads` turns that off), and twice a day it asks GitHub for a new version (`--no-updates` turns that off). It installs an update only when you press Update.
 
 ## Game libraries
 

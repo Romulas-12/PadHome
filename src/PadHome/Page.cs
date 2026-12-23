@@ -7,6 +7,10 @@ namespace PadHome;
 /// <summary>Куди веде натискання, якого екран не обробив сам.</summary>
 internal enum Leave { Stay, Menu, Back }
 
+/// <summary>Кнопка під мишею.</summary>
+/// <param name="Id">Чим вона відрізняється від сусідніх.</param>
+internal sealed record Hover(object Id, Rect Box, double Radius);
+
 /// <summary>Екран під рядком вкладок. Координати в одиницях макета 1600x900, помножених на K.</summary>
 internal abstract class Page(double width, double height, double k)
 {
@@ -28,8 +32,22 @@ internal abstract class Page(double width, double height, double k)
     public virtual double Clarity => 0;
     public virtual void Enter() { }
     public virtual void Exit() { }
+    /// <summary>Що зараз вибрано: коли значення змінюється від стрілок, лунає клік.</summary>
+    public abstract object Selection { get; }
     public abstract Leave Do(PadEvent e);
+    // Список їде за вибраним, доки його не прогорнули коліщатком; тоді стоїть там, де лишили, аж до першої стрілки.
+    private double? _wheeled;
+    /// <summary>Де список зараз і де кінець.</summary>
+    protected abstract (double At, double End) Scrolled { get; }
+    protected double ScrollTo(double chosen) => _wheeled is { } y ? Math.Clamp(y, 0, Scrolled.End) : chosen;
+    public virtual void Wheel(Point p, double by) => _wheeled = Math.Clamp((_wheeled ?? Scrolled.At) + by, 0, Scrolled.End);
+    /// <summary>Чи є ще щось нижче краю.</summary>
+    public bool More => Scrolled is var s && s.End - s.At > 1;
+    public void Unwheel() => _wheeled = null;
+
     public abstract Leave Click(Point p);
+    /// <summary>На що натиснула б миша в цій точці.</summary>
+    public abstract Hover? Under(Point p);
     /// <summary>Рухає анімації; true, поки є що рухати.</summary>
     public abstract bool Step(double dt);
     public abstract void Draw(DrawingContext dc);
@@ -91,6 +109,28 @@ internal static class Ease
         if (Math.Abs(target - value) > close) return true;
         value = target;
         return false;
+    }
+}
+
+/// <summary>Риска під вкладкою, що перетікає, як крапля: передній край біжить швидше, задній наздоганяє.</summary>
+internal sealed class Drop
+{
+    private double _start, _end, _shown;
+    public double Start => _start;
+    public double End => _end;
+    public double Shown => _shown;
+    /// <summary>Розтягнута крапля тонша: рідини в ній стільки ж.</summary>
+    public double Thickness { get; private set; } = 1;
+
+    /// <param name="target">Куди перетекти; null: риска тут не потрібна.</param>
+    public bool Step((double Start, double End)? target, double dt)
+    {
+        if (target is not { } to) return Ease.To(ref _shown, 0, dt, 16);
+        if (_shown == 0) (_start, _end) = to;   // з'являється одразу на місці
+        bool forward = to.Start + to.End > _start + _end;
+        bool moving = Ease.To(ref _end, to.End, dt, forward ? 20 : 9, 0.3) | Ease.To(ref _start, to.Start, dt, forward ? 9 : 20, 0.3);
+        Thickness = Math.Sqrt(Math.Min((to.End - to.Start) / Math.Max(_end - _start, 1), 1));
+        return moving | Ease.To(ref _shown, 1, dt, 16);
     }
 }
 

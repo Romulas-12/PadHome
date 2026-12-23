@@ -12,6 +12,12 @@ New-Item -ItemType Directory -Path $Out | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'AppxManifest.xml'), (Join-Path $PSScriptRoot 'CustomCapability.SCCD') $Out
 Copy-Item (Join-Path $PSScriptRoot 'Assets'), (Join-Path $PSScriptRoot 'Public') $Out -Recurse
 
+# Версія пакета завжди та сама, що й програми.
+$version = ([xml](Get-Content -LiteralPath (Join-Path $root 'src\PadHome\PadHome.csproj') -Raw)).SelectSingleNode('//Version').InnerText
+$manifest = Join-Path $Out 'AppxManifest.xml'
+$text = [IO.File]::ReadAllText($manifest) -replace '(<Identity [^>]*Version=")[^"]*', "`${1}$version.0"
+[IO.File]::WriteAllText($manifest, $text)
+
 # resources.pri каже Windows, яка іконка для якого розміру. Інструмент Microsoft беремо з NuGet.
 dotnet restore (Join-Path $root 'tools\IconMaker') --nologo -v quiet
 $packages = (dotnet nuget locals global-packages --list) -replace '^[^:]+:\s*', ''

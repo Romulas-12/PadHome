@@ -1,0 +1,30 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build PadHome.slnx -c Release
+      - run: dotnet run --no-build -c Release --project tests/PadHome.Tests
+      - name: package
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content src/PadHome/PadHome.csproj -Raw)).SelectSingleNode('//Version').InnerText
+          if ($env:TAG -ne "v$version") { throw "Tag $env:TAG, but the project version is $version" }
+          $notes = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
+          if (-not $notes) { throw "CHANGELOG.md has no section $version" }
+          Set-Content notes.md $notes
+          ./packaging/build-package.ps1
+          Compress-Archive package/* "PadHome-$version.zip"
+          gh release create $env:TAG "PadHome-$version.zip" --verify-tag --title "PadHome $version" --notes-file notes.md

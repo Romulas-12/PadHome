@@ -27,17 +27,25 @@ internal sealed class Home
     private readonly AppsPage _apps;
     private readonly SettingsPage _settings;
     private MenuItem[] _menu = [];
-    private readonly Action _restyle;
-    private Brush _backdrop = null!, _sideShade = null!, _floorShade = null!, _topShade = null!;
+    private readonly Func<(string Glyph, Func<string> Name, Action Run)[]> _powerItems;
+    private (string Glyph, Func<string> Name, Action Run)[]? _power;   // відкрите меню живлення
+    private int _powerItem;
+    private bool _xbox;                  // для якого режиму побудовано меню
+    private double _powerShown;
+    private Brush _backdrop = null!, _sideShade = null!, _floorShade = null!, _topShade = null!, _hintShade = null!;
     private Brush[] _lights = [];
 
     private PageId _page = PageId.Home, _from = PageId.Home;
     private double _turn = 1;                 // перехід між екранами, від 0 до 1
     private bool _inMenu;
+    private Hover? _over;                // кнопка екрана під мишею
+    private Point? _mouse;
     private int _item, _hover = -1;   // _hover: пункт під мишею
     private double _drift;               // час рухомого тла: стоїть, поки вікно не активне
     private TimeSpan _drawn;
     private readonly Glide _menuGlide = new();
+    private Drop _here = new();          // риска біля відкритого екрана
+    private bool _hereSide;
     private Game? _art, _oldArt;
     private double _artShown = 1;
 
@@ -53,11 +61,11 @@ internal sealed class Home
     public bool InFront => _window.IsVisible && Native.GetForegroundWindow() == Handle;
     private Page Current => _pages[_page];
 
-    public Home(Action restyle)
+    public Home(Func<(string Glyph, Func<string> Name, Action Run)[]> power)
     {
         _w = SystemParameters.PrimaryScreenWidth; _h = SystemParameters.PrimaryScreenHeight;
         _k = Math.Min(_w / 1600, _h / 900);
-        _restyle = restyle;
+        _powerItems = power;
         _home = new HomePage(_w, _h, _k, Play, ToggleFavorite);
         _apps = new AppsPage(_w, _h, _k, Launch, Animate);
         _settings = new SettingsPage(_w, _h, _k, Restyle, Animate, _home.Count);
@@ -73,13 +81,19 @@ internal sealed class Home
         };
         Handle = new WindowInteropHelper(_window).EnsureHandle();
         ApplyStyle();
-        _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(false); Do(value); } };
-        Input.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
-        _window.MouseMove += (_, e) => { int over = Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(e.GetPosition(_surface))); if (over != _hover) { _hover = over; _surface.InvalidateVisual(); } };
+        _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
+        Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
+        _window.MouseMove += (_, e) => Point(e.GetPosition(_surface));
+        _window.MouseLeave += (_, _) => { _hover = -1; _over = null; _surface.InvalidateVisual(); };
         _window.MouseLeftButtonUp += (_, e) => Click(e.GetPosition(_surface));
         // Права й бокова кнопки миші: на крок назад.
-        _window.MouseDown += (_, e) => { if (e.ChangedButton is System.Windows.Input.MouseButton.Right or System.Windows.Input.MouseButton.XButton1) { e.Handled = true; Input.Use(false); Do(PadEvent.Back); } };
-        _window.MouseWheel += (_, e) => Do(e.Delta > 0 ? PadEvent.Up : PadEvent.Down);
+        _window.MouseDown += (_, e) => { if (e.ChangedButton is System.Windows.Input.MouseButton.Right or System.Windows.Input.MouseButton.XButton1) { e.Handled = true; Input.Use(Device.Mouse); Do(PadEvent.Back); } };
+        _window.MouseWheel += (_, e) =>
+        {
+            Input.Use(Device.Mouse);
+            if (_power is null) Current.Wheel(e.GetPosition(_surface), -e.Delta / 120.0 * 170 * _k);
+            Animate();
+        };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
         _window.Activated += (_, _) => { if (!_covering) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         CompositionTarget.Rendering += OnFrame;
@@ -87,11 +101,19 @@ internal sealed class Home
         tick.Tick += (_, _) =>
         {
             if (!_window.IsVisible) return;
+            if (_xbox != (Native.XboxModeActive == true))
+            {
+                // Під час входу Windows вмикає режим уже після нашого старту.
+                (_power, _powerShown) = (null, 0);
+                BuildMenu();
+                Animate();
+            }
             if (_message is not null && _clock.Elapsed > _messageUntil) { _message = null; Animate(); }
             if (InFront) Batteries.Refresh();
             _surface.InvalidateVisual();
         };
         tick.Start();
+        Updates.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         WindowsColors.Changed += () => _window.Dispatcher.BeginInvoke(() => { Restyle(); Animate(); });
         Batteries.Changed += () => _window.Dispatcher.BeginInvoke(() => { _surface.InvalidateVisual(); Animate(); });
         Load();
@@ -108,6 +130,9 @@ internal sealed class Home
         foreach (var store in Stores.Active)
             menu.Add(new("\uE719", () => store.MenuName, null, false, () => { Say($"{T("Відкриваю", "Opening")}: {store.Name}", 30); store.Open(); }, Apps.FileIcon(store.Client!)));
         menu.Add(new("\uE713", () => T("Налаштування", "Settings"), PageId.Settings));
+        // У режимі Xbox живлення є в меню самої Windows.
+        _xbox = Native.XboxModeActive == true;
+        if (!_xbox) menu.Add(new(PowerGlyph, () => T("Живлення", "Power"), null, false, () => { _power = _powerItems(); _powerItem = 0; }));
         _menu = [.. menu];
         _item = Math.Clamp(_item, 0, _menu.Length - 1);
     }
@@ -121,12 +146,13 @@ internal sealed class Home
         bool light = (dark >> 16 & 255) + (dark >> 8 & 255) + (dark & 255) > 384;
         _sideShade = light ? Shade(dark, 0.05, 0.75, 0xF4, ShadeFrom.Left) : Shade(dark, 0.3, 1, 0xD0, ShadeFrom.Left);
         _floorShade = Shade(dark, 0, 0.72, 0xF6);
+        _hintShade = Shade(dark, 0, 0.55, 0xF4);
         _topShade = Shade(dark, 0, 1, 0xB8, ShadeFrom.Top);
         _lights = [.. Themes.Current.Lights.Select(Halo)];
         _window.Title = T("Головний екран", "Home screen");   // цю назву видно в перемикачі
     }
 
-    private void Restyle() { Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); _restyle(); }
+    private void Restyle() { Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); }
 
     public void Show()
     {
@@ -148,6 +174,7 @@ internal sealed class Home
             _from = _page;
             _page = page;
             _turn = 0;
+            Current.Unwheel();
             Current.Enter();
         }
         Animate();
@@ -296,6 +323,78 @@ internal sealed class Home
 
     public void Do(PadEvent e)
     {
+        var before = Selected;
+        (_hover, _over) = (-1, null);   // тепер керують не мишею
+        foreach (var page in _pages.Values) page.Unwheel();
+        Act(e);
+        if (e is PadEvent.Up or PadEvent.Down or PadEvent.Left or PadEvent.Right or PadEvent.PageLeft or PadEvent.PageRight && !Selected.Equals(before)) Sounds.Move();
+    }
+
+    private void Point(Point p)
+    {
+        if (!Input.Moved(ref _mouse, p)) return;   // WPF повторює подію й тоді, коли змінився лише екран під нерухомою мишею
+        Input.Use(Device.Mouse);
+        if (_power is not null)
+        {
+            int at = Array.FindIndex([.. Enumerable.Range(0, _power.Length)], i => PowerBox(i).Contains(p));
+            if (at >= 0 && at != _powerItem) { _powerItem = at; Sounds.Move(); _surface.InvalidateVisual(); }
+            (_hover, _over) = (-1, null);
+            return;
+        }
+        int menu = Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(p));
+        var over = menu >= 0 ? null : Current.Under(p);
+        bool moved = menu != _hover || !Equals(over?.Id, _over?.Id);
+        if (moved && (menu >= 0 || over is not null)) Sounds.Move();
+        (_hover, _over) = (menu, over);
+        if (moved) _surface.InvalidateVisual();
+    }
+
+    private (PageId, bool, int, object, int?) Selected => (_page, _inMenu, _item, Current.Selection, _power is null ? null : _powerItem);
+
+    // ---------- живлення ----------
+
+    private const string PowerGlyph = "\uE7E8";
+
+    private void DoPower(PadEvent e)
+    {
+        switch (e)
+        {
+            case PadEvent.Up: _powerItem = Math.Max(_powerItem - 1, 0); break;
+            case PadEvent.Down: _powerItem = Math.Min(_powerItem + 1, _power!.Length - 1); break;
+            case PadEvent.Accept: var run = _power![_powerItem].Run; _power = null; run(); break;
+            case PadEvent.Back: _power = null; break;
+        }
+    }
+
+    private Rect PowerBox(int i)
+    {
+        var at = MenuBox(Array.FindIndex(_menu, m => m.Glyph == PowerGlyph));
+        double y = Side ? Math.Min(at.Y, _h - (_shownPower.Length * 56 + 40) * _k) : 116 * _k;
+        return new(Side ? at.Right + 30 * _k : _w - 370 * _k, y + 10 * _k + i * 56 * _k, 316 * _k, 52 * _k);
+    }
+
+    private (string Glyph, Func<string> Name, Action Run)[] _shownPower = [];   // останнє відкрите: ще малюється, поки гасне
+
+    private void DrawPower(DrawingContext dc)
+    {
+        Rect first = PowerBox(0), last = PowerBox(_shownPower.Length - 1);
+        dc.PushOpacity(_powerShown);
+        dc.PushTransform(new TranslateTransform(0, (_powerShown - 1) * 16 * _k));
+        dc.DrawRoundedRectangle(PanelFill, new Pen(Focus, 1.5 * _k), new Rect(first.X - 12 * _k, first.Y - 12 * _k, first.Width + 24 * _k, last.Bottom - first.Y + 24 * _k), 18 * _k, 18 * _k);
+        for (int i = 0; i < _shownPower.Length; i++)
+        {
+            var b = PowerBox(i);
+            if (i == _powerItem) dc.DrawRoundedRectangle(Focus, Input.Mouse ? null : new Pen(Line, 2.5 * _k), b, 12 * _k, 12 * _k);
+            Icon(dc, _shownPower[i].Glyph, b.X + 34 * _k, b.Y + 15 * _k, 22 * _k, Fore);
+            var name = Layout(_shownPower[i].Name(), 19 * _k, Fore, Font, b.Width - 80 * _k, 1);
+            dc.DrawText(name, new Point(b.X + 66 * _k, b.Y + (b.Height - name.Height) / 2));
+        }
+        dc.Pop(); dc.Pop();
+    }
+
+    private void Act(PadEvent e)
+    {
+        if (_power is not null) { DoPower(e); Animate(); return; }
         if (e is PadEvent.PageLeft or PadEvent.PageRight) Go(e == PadEvent.PageLeft ? PageId.Home : PageId.Apps);
         else if (_inMenu) DoMenu(e);
         else
@@ -324,12 +423,20 @@ internal sealed class Home
     {
         _inMenu = false;
         if (item.Page is { } page) Go(page);
-        else if (_message is null) item.Run!();
+        else if (_message is null || item.Glyph == PowerGlyph) item.Run!();
     }
 
     private void Click(Point p)
     {
-        Input.Use(false);
+        Input.Use(Device.Mouse);
+        if (_power is { } power)
+        {
+            // Повз меню: просто закрити, нічого під ним не натискаючи.
+            _power = null;
+            for (int i = 0; i < power.Length; i++) if (PowerBox(i).Contains(p)) { power[i].Run(); break; }
+            Animate();
+            return;
+        }
         for (int i = 0; i < _menu.Length; i++) if (MenuBox(i).Contains(p)) { Open(_menu[i]); Animate(); return; }
         if (Side ? p.X < 86 * _k : p.Y < 96 * _k) return;
         _inMenu = false;
@@ -352,17 +459,21 @@ internal sealed class Home
         double dt = Math.Min((_clock.Elapsed - _last).TotalSeconds, 0.05) * Themes.Current.Speed;
         _last = _clock.Elapsed;
         if (drift) _drift += dt;
-        foreach (var (id, page) in _pages) page.Focused = id == _page && !_inMenu;
+        foreach (var (id, page) in _pages) page.Focused = id == _page && !_inMenu && !Input.Mouse && _power is null;
         bool moving = Current.Step(dt);
         if (_turn < 1) { _pages[_from].Step(dt); _turn = Math.Min(_turn + dt / 0.32, 1); moving = true; }
 
-        moving |= _menuGlide.Step(MenuBox(_item), _inMenu, dt);
+        if (_hereSide != Side) (_here, _hereSide) = (new(), Side);   // інша тема: риска тепер в іншому напрямку
+        moving |= _here.Step(HereSpan(), dt);
+        moving |= _menuGlide.Step(MenuBox(_item), _inMenu && !Input.Mouse, dt);
 
         var art = Current.Backdrop ?? _art;   // «Пуск» лишає тінь останньої гри
         if (art?.Id != _art?.Id) { _oldArt = _art; _art = art; _artShown = 0; }
         else _art = art;   // та сама гра, але картинки могли довантажитися
         moving |= Ease.To(ref _artShown, 1, dt, 6);
 
+        if (_power is not null) _shownPower = _power;
+        moving |= Ease.To(ref _powerShown, _power is null ? 0 : 1, dt, 18);
         moving |= Ease.To(ref _messageShown, _message is null ? 0 : 1, dt, 14);
         _animating = moving || _message is not null;   // поки щось запускається, крутиться кільце
         _surface.InvalidateVisual();
@@ -377,6 +488,15 @@ internal sealed class Home
     /// <summary>За найширшими цифрами, щоб значки не рухалися щохвилини.</summary>
     private double ClockWidth => _clockWidth > 0 ? _clockWidth : _clockWidth = Layout("00:00", 38 * _k, Fore, Font, 0, 1).Width / _k;
     private double _clockWidth, _batteriesLeft;
+
+    /// <summary>Де має бути риска: під вкладкою або збоку від пункту.</summary>
+    private (double, double)? HereSpan()
+    {
+        int i = Array.FindIndex(_menu, m => m.Page == _page && (Side || m.Tab));
+        if (i < 0) return null;
+        var b = MenuBox(i);
+        return Side ? (b.Y + 15 * _k, b.Bottom - 15 * _k) : (b.X + 18 * _k, b.Right - 18 * _k);
+    }
 
     private Rect MenuBox(int i)
     {
@@ -407,10 +527,15 @@ internal sealed class Home
         }
         else Current.Draw(dc);
 
+        // Після прокрутки чи переходу під мишею може бути вже інше.
+        if (_turn >= 1 && _over is not null && _mouse is { } at && Current.Under(at) is { } over) { dc.PushOpacity(0.12); dc.DrawRoundedRectangle(Fore, null, over.Box, over.Radius, over.Radius); dc.Pop(); }
         _batteriesLeft = DrawBatteries(dc, _w - 44 * _k, 80 * _k, 14 * _k);
         DrawMenu(dc);
         Write(dc, DateTime.Now.ToString("HH:mm"), _w - 42 * _k, 26 * _k, 38 * _k, Fore, Font, right: true);
-        Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Current.Hints);
+        // Під підказками вміст, що йде нижче, гасне: інакше їх не прочитати.
+        if (Current.More && _page != PageId.Settings) dc.DrawRectangle(_hintShade, null, new Rect(Side ? 86 * _k : 0, _h - 110 * _k, _w, 110 * _k));
+        Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Current.Hints);
+        if (_powerShown > 0.01) DrawPower(dc);
         if (_messageShown > 0.01) DrawMessage(dc);
     }
 
@@ -482,6 +607,13 @@ internal sealed class Home
     private void DrawMenu(DrawingContext dc)
     {
         if (Side) { DrawSideMenu(dc); return; }
+        if (_here.Shown > 0.01)
+        {
+            double thick = 4 * _k * _here.Thickness, middle = 80 * _k;
+            dc.PushOpacity(_here.Shown);
+            dc.DrawRoundedRectangle(Accent, null, new Rect(_here.Start, middle - thick / 2, Math.Max(_here.End - _here.Start, 0), thick), thick / 2, thick / 2);
+            dc.Pop();
+        }
         // Рамка є, лише коли вибір справді тут; поточну вкладку видно з самого напису.
         if (_menuGlide.Shown > 0.01)
         {
@@ -496,12 +628,12 @@ internal sealed class Home
             bool here = item.Page == _page, on = _inMenu && i == _item;
             if (item.Tab)
             {
-                Icon(dc, item.Glyph, b.X + 31 * _k, b.Y + 14 * _k, 27 * _k, here || on || i == _hover ? Fore : Dim);
-                if (here) dc.DrawRoundedRectangle(Accent, null, new Rect(b.X + 18 * _k, b.Bottom - 2 * _k, b.Width - 36 * _k, 3 * _k), 1.5 * _k, 1.5 * _k);
-                Write(dc, item.Name(), b.X + (18 + TabIcon) * _k, b.Y + 7 * _k, 29 * _k, here || on || i == _hover ? Fore : Dim, here ? Font : Light);
+                Icon(dc, item.Glyph, b.X + 31 * _k, b.Y + 14 * _k, 27 * _k, Fore);
+                Write(dc, item.Name(), b.X + (18 + TabIcon) * _k, b.Y + 7 * _k, 29 * _k, Fore, Font);   // однаковий напис: інакше вкладки змінювали б ширину
             }
             else if (item.Icon is { } icon) dc.DrawImage(icon, new Rect(b.X + 12 * _k, b.Y + 12 * _k, 30 * _k, 30 * _k));
             else Icon(dc, item.Glyph, b.X + b.Width / 2, b.Y + 13 * _k, 27 * _k, here || on ? Fore : Dim);
+            if (item.Page == PageId.Settings && Updates.Available is not null) dc.DrawEllipse(Accent, null, new Point(b.Right - 13 * _k, b.Y + 14 * _k), 5 * _k, 5 * _k);   // є нова версія
             if ((on || i == _hover) && !item.Tab)
             {
                 // Під годинником стоїть заряд: підпис відступає від нього ліворуч.
@@ -514,6 +646,13 @@ internal sealed class Home
     private void DrawSideMenu(DrawingContext dc)
     {
         dc.DrawRectangle(PanelGlass, null, new Rect(0, 0, 86 * _k, _h));
+        if (_here.Shown > 0.01)
+        {
+            double thick = 4 * _k * _here.Thickness;
+            dc.PushOpacity(_here.Shown);
+            dc.DrawRoundedRectangle(Accent, null, new Rect(6 * _k - thick / 2, _here.Start, thick, Math.Max(_here.End - _here.Start, 0)), thick / 2, thick / 2);
+            dc.Pop();
+        }
         if (_menuGlide.Shown > 0.01)
         {
             dc.PushOpacity(_menuGlide.Shown);
@@ -525,9 +664,9 @@ internal sealed class Home
             var b = MenuBox(i);
             var item = _menu[i];
             bool here = item.Page == _page, on = _inMenu && i == _item;
-            if (here) dc.DrawRoundedRectangle(Accent, null, new Rect(4 * _k, b.Y + 15 * _k, 4 * _k, b.Height - 30 * _k), 2 * _k, 2 * _k);
             if (item.Icon is { } icon) dc.DrawImage(icon, new Rect(b.X + 15 * _k, b.Y + 13 * _k, 32 * _k, 32 * _k));
             else Icon(dc, item.Glyph, b.X + b.Width / 2, b.Y + 14 * _k, 28 * _k, here || on ? Fore : Dim);
+            if (item.Page == PageId.Settings && Updates.Available is not null) dc.DrawEllipse(Accent, null, new Point(b.Right - 16 * _k, b.Y + 14 * _k), 5 * _k, 5 * _k);
             if (!on && i != _hover) continue;
             var name = Layout(item.Name(), 18 * _k, Fore, Font, 0, 1);
             var pill = new Rect(b.Right + 20 * _k, b.Y + 9 * _k, name.Width + 32 * _k, 40 * _k);

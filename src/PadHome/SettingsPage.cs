@@ -10,8 +10,9 @@ internal sealed class SettingsPage : Page
 {
     /// <param name="Check">Пункт списку вибору: чи вибрано саме його.</param>
     /// <param name="On">Стан перемикача.</param>
+    /// <param name="Button">Команда: рядок має кнопку з цим написом. Без неї натискання веде далі, тому стоїть стрілка.</param>
     /// <param name="Level">Повзунок, 0–100.</param>
-    private sealed record Row(string Name, string Note = "", Func<string>? Value = null, Action? Press = null, Func<bool>? On = null, Func<int?>? Level = null, Func<bool>? Check = null);
+    private sealed record Row(string Name, string Note = "", Func<string>? Value = null, Action? Press = null, Func<bool>? On = null, Func<int?>? Level = null, Func<bool>? Check = null, Func<string>? Button = null);
 
     private sealed record Part(string Id, string Glyph, string Name, Func<string> Note, Func<IEnumerable<Row>> Rows);
     /// <summary>Вкладений екран.</summary>
@@ -38,16 +39,20 @@ internal sealed class SettingsPage : Page
     {
         (_changed, _redraw, _games) = (changed, redraw, games);
         var dispatcher = Application.Current.Dispatcher;
-        Bluetooth.Changed += () => dispatcher.BeginInvoke(() =>
-        {
-            if (Now.Id != "bluetooth") return;
-            // Перелік пристроїв росте на очах: вибраний рядок лишається вибраним.
-            var chosen = _rows?.ElementAtOrDefault(_index)?.Name;
-            _rows = null;
-            int same = Array.FindIndex(Rows, r => r.Name == chosen);
-            _index = same >= 0 ? same : Math.Clamp(_index, 0, Math.Max(Count - 1, 0));
-            _redraw();
-        });
+        Bluetooth.Changed += () => dispatcher.BeginInvoke(() => Reread("bluetooth"));
+        Updates.Changed += () => dispatcher.BeginInvoke(() => Reread("update"));
+    }
+
+    /// <summary>Вміст розділу змінився сам, не від натискання.</summary>
+    private void Reread(string part)
+    {
+        if (Now.Id != part) return;
+        // Перелік пристроїв росте на очах: вибраний рядок лишається вибраним.
+        var chosen = _rows?.ElementAtOrDefault(_index)?.Name;
+        _rows = null;
+        int same = Array.FindIndex(Rows, r => r.Name == chosen);
+        _index = same >= 0 ? same : Math.Clamp(_index, 0, Math.Max(Count - 1, 0));
+        _redraw();
     }
 
     private Part[] Parts => _parts ??=
@@ -57,7 +62,8 @@ internal sealed class SettingsPage : Page
         new("themes", "\uE771", T("Теми", "Themes"), () => T("Виберіть вигляд або додайте свій", "Choose a look or add your own"), () => []),
         new("stores", "\uE719", T("Магазини", "Stores"), () => T("Підключені магазини", "Connected stores"), () => []),
         new("extras", "\uEA86", T("Розширення", "Extensions"), () => T("Те, що ви додали до PadHome самі", "What you have added to PadHome"), ExtraRows),
-        new("language", "\uE774", T("Мова", "Language"), () => $"PadHome {typeof(SettingsPage).Assembly.GetName().Version?.ToString(3)}", LanguageRows)
+        new("language", "\uE774", T("Мова", "Language"), () => T("Мова PadHome", "PadHome language"), LanguageRows),
+        new("update", "\uE896", T("Оновлення", "Updates"), () => $"PadHome {Updates.Current}", UpdateRows)
     ];
     private Part Now => Parts[_part];
     private bool InThemes => _sub is null && Now.Id == "themes";
@@ -84,7 +90,7 @@ internal sealed class SettingsPage : Page
     {
         if (Bluetooth.Present is null) { yield return new(T("Читаю пристрої…", "Reading devices…")); yield break; }
         if (Bluetooth.Present is false) { yield return new(T("Bluetooth на цьому ПК не знайдено", "This PC has no Bluetooth")); yield break; }
-        if (!Bluetooth.On) { yield return new(T("Увімкнути Bluetooth", "Turn on Bluetooth"), Press: Bluetooth.TurnOn); yield break; }
+        if (!Bluetooth.On) { yield return new(T("Bluetooth вимкнено", "Bluetooth is off"), Press: Bluetooth.TurnOn, Button: () => T("Увімкнути", "Turn on")); yield break; }
         yield return new(T("Додати пристрій", "Add a device"), T("Спершу ввімкніть на пристрої режим з'єднання", "Put the device in pairing mode first"), Press: () =>
         {
             Bluetooth.Search();
@@ -105,12 +111,12 @@ internal sealed class SettingsPage : Page
     {
         if (Bluetooth.Code is { } code)
         {
-            yield return new($"{T("Код збігається", "The code matches")}: {code}", Press: () => Bluetooth.Answer(true));
-            yield return new(T("Код інший", "The code is different"), Press: () => Bluetooth.Answer(false));
+            yield return new($"{T("Код збігається", "The code matches")}: {code}", Press: () => Bluetooth.Answer(true), Button: () => T("Так", "Yes"));
+            yield return new(T("Код інший", "The code is different"), Press: () => Bluetooth.Answer(false), Button: () => T("Скасувати", "Cancel"));
             yield break;
         }
-        foreach (var d in Bluetooth.Found) yield return new(d.Name, Value: () => T("Додати", "Add"), Press: () => Bluetooth.Pair(d.Id));
-        yield return Bluetooth.Searching ? new(T("Шукаю пристрої поруч…", "Looking for devices nearby…")) : new(T("Шукати ще раз", "Search again"), Press: Bluetooth.Search);
+        foreach (var d in Bluetooth.Found) yield return new(d.Name, Button: () => T("Додати", "Add"), Press: () => Bluetooth.Pair(d.Id));
+        yield return Bluetooth.Searching ? new(T("Шукаю пристрої поруч…", "Looking for devices nearby…")) : new(T("Пошук завершено", "Search finished"), Press: Bluetooth.Search, Button: () => T("Шукати ще", "Search again"));
     }
 
     private void OpenStore(int i)
@@ -119,7 +125,7 @@ internal sealed class SettingsPage : Page
         var store = Connected[i];
         Open(new(store.Name, () => $"{T("Ігор у бібліотеці", "Games in the library")}: {_games(store)}", () =>
         [
-            new(T("Відкрити магазин", "Open the store"), Press: store.Open),
+            new(T("Магазин", "Store"), Press: store.Open, Button: () => T("Відкрити", "Open")),
             Sure("store" + store.Id, T("Видалити модуль", "Remove the module"), T("Ігри зникнуть з PadHome, але лишаться на ПК; модуль можна підключити знову", "The games leave PadHome but stay on the PC; you can connect the module again"),
                 () => { Back(); Save(s => { if (!s.StoresOff.Contains(store.Id)) s.StoresOff.Add(store.Id); }); })
         ]));
@@ -130,8 +136,8 @@ internal sealed class SettingsPage : Page
         bool standard = theme.Id == Themes.Standard;
         Row use = new(T("Використовувати цю тему", "Use this theme"), Press: () => { if (theme.Id != Themes.Current.Id) Save(s => s.Theme = theme.Id); }, Check: () => theme.Id == Themes.Current.Id);
         Open(new(Themes.NameOf(theme), () => standard ? T("Колір і режим такі, як у Windows", "Colour and mode follow Windows") : theme.Author, () => standard
-            ? [use, new(T("Змінити колір у Windows", "Change the colour in Windows"), T("Там же світлий і темний режим; PadHome зміниться одразу", "Light and dark mode are there too; PadHome changes at once"),
-                () => WindowsColors.Now.Light ? T("Світлий режим", "Light mode") : T("Темний режим", "Dark mode"), () => Games.Open("ms-settings:colors"))]
+            ? [use, new(T("Колір і режим Windows", "Windows colour and mode"), WindowsColors.Now.Light ? T("Зараз світлий режим", "Light mode now") : T("Зараз темний режим", "Dark mode now"),
+                Press: () => Games.Open("ms-settings:colors"), Button: () => T("Змінити", "Change"))]
             : [use, Sure("theme" + theme.Id, T("Видалити тему", "Delete the theme"), T("Тека теми піде в кошик Windows", "The theme folder goes to the Recycle Bin"),
                 () => { Themes.Remove(theme); Back(); Save(s => { if (s.Theme == theme.Id) s.Theme = Themes.Standard; }); })]));
     }
@@ -142,13 +148,13 @@ internal sealed class SettingsPage : Page
         if (free.Count == 0) yield return new(T("Усі модулі вже підключено", "All modules are connected"));
         foreach (var s in free)
             yield return s.Client is null ? new(s.Name, T("Програму магазину не встановлено на цьому ПК", "The store app is not installed on this PC"))
-                : new(s.Name, Value: () => T("Підключити", "Connect"), Press: () => { Back(); Save(c => c.StoresOff.Remove(s.Id)); });
+                : new(s.Name, Button: () => T("Підключити", "Connect"), Press: () => { Back(); Save(c => c.StoresOff.Remove(s.Id)); });
     }
 
     private IEnumerable<Row> ExtraRows() =>
     [
         .. Extensions.All.Select(e => new Row(Extensions.NameOf(e), e.Author, Press: () => Save(s => { if (!s.ExtensionsOff.Remove(e.Id)) s.ExtensionsOff.Add(e.Id); }), On: () => Extensions.IsOn(e))),
-        new(T("Додати розширення", "Add an extension"), T("Відкриється тека: покладіть туди розширення або .zip і поверніться", "A folder opens: put the extension or a .zip there and come back"), Press: Extensions.OpenFolder)
+        new(T("Додати розширення", "Add an extension"), T("Відкриється тека: покладіть туди розширення або .zip і поверніться", "A folder opens: put the extension or a .zip there and come back"), Press: Extensions.OpenFolder, Button: () => T("Відкрити теку", "Open folder"))
     ];
 
     private IEnumerable<Row> LanguageRows() => new[] { ("auto", T("Як у Windows", "Same as Windows")), ("uk", "Українська"), ("en", "English") }
@@ -156,7 +162,27 @@ internal sealed class SettingsPage : Page
 
     /// <summary>Дія, яку треба підтвердити другим натисканням.</summary>
     private Row Sure(string id, string name, string note, Action act) =>
-        new(name, note, () => _sure == id ? T("Натисніть ще раз", "Press again") : "", () => { if (_sure == id) { _sure = null; act(); } else _sure = id; });
+        new(name, note, Press: () => { if (_sure == id) { _sure = null; act(); } else _sure = id; }, Button: () => _sure == id ? T("Натисніть ще раз", "Press again") : T("Видалити", "Remove"));
+
+    private IEnumerable<Row> UpdateRows()
+    {
+        // Перевірка й стан в одному рядку: окремого меню для неї не треба.
+        Func<string>? check = Updates.Busy ? null : () => T("Перевірити", "Check");
+        Action? run = Updates.Busy ? null : Updates.Check;
+        string at = Updates.CheckedAt is { } time ? $"{T("Перевірено о", "Checked at")} {time:HH:mm}" : T("Ще не перевіряли", "Not checked yet");
+        if (Updates.Available is { } release)
+        {
+            string name = $"{T("Нова версія", "New version")} {release.Version}";
+            if (Updates.Status.Length > 0) yield return new(Updates.Status);
+            if (!Updates.Busy)
+                yield return Updates.CanInstall
+                    ? new(name, T("PadHome перезапуститься, відкриті ігри не закриються", "PadHome restarts, open games stay open"), Press: Updates.Install, Button: () => T("Оновити", "Update"))
+                    : new(name, T("Ця копія PadHome сама оновитися не може", "This copy of PadHome cannot update itself"), Press: () => Games.Open(release.Page), Button: () => T("Відкрити сторінку", "Open the page"));
+            foreach (var line in release.News(Lang.T("uk", "en") == "uk")) yield return new("•  " + line);
+            if (!Updates.Busy) yield return new(T("Перевірка оновлень", "Update check"), at, Press: run, Button: check);
+        }
+        else yield return new(Updates.Status.Length > 0 ? Updates.Status : Updates.CheckedAt is null ? T("Перевірка оновлень", "Update check") : T("У вас остання версія", "You have the latest version"), at, Press: run, Button: check);
+    }
 
     private void Save(Action<Settings> change) { change(Settings.Current); Settings.Current.Save(); _changed(); }
 
@@ -184,10 +210,11 @@ internal sealed class SettingsPage : Page
     {
         Bluetooth.StopSearch();
         (_part, _sub, _rows, _index, _scroll, _sure) = (part, null, null, 0, 0, null);
+        Unwheel();
         if (Now.Id == "bluetooth") { Bluetooth.ClearStatus(); Bluetooth.Refresh(); }
     }
 
-    private void Open(Sub sub, int at = 0) { _from = _index; (_sub, _rows, _index, _scroll, _sure) = (sub, null, Math.Max(at, 0), 0, null); }
+    private void Open(Sub sub, int at = 0) { _from = _index; (_sub, _rows, _index, _scroll, _sure) = (sub, null, Math.Max(at, 0), 0, null); Unwheel(); }
 
     /// <summary>На крок назад.</summary>
     private void Back()
@@ -195,6 +222,7 @@ internal sealed class SettingsPage : Page
         _sure = null;
         if (_sub is null) { _inside = false; return; }
         Bluetooth.StopSearch();
+        Unwheel();
         (_sub, _rows) = (null, null);
         _index = Math.Clamp(_from, 0, Math.Max(Count - 1, 0));
     }
@@ -205,6 +233,8 @@ internal sealed class SettingsPage : Page
         _inside = true;
         _index = InThemes ? Math.Max(Themes.All.ToList().FindIndex(t => t.Id == Themes.Current.Id), 0) : Cards ? 0 : Math.Max(Array.FindIndex(Rows, r => r.Check?.Invoke() == true), 0);
     }
+
+    public override object Selection => (_inside, _part, _index, _sub, _volume);
 
     public override Leave Do(PadEvent e)
     {
@@ -246,10 +276,21 @@ internal sealed class SettingsPage : Page
         else OpenTheme(Themes.All[i]);
     }
 
+    public override Hover? Under(Point p)
+    {
+        if (BackBox.Contains(p)) return new("back", BackBox, 23 * K);
+        if (_sub is not null && StepBox.Contains(p)) return new("step", StepBox, 20 * K);
+        for (int i = 0; i < Parts.Length; i++) if (PartBox(i).Contains(p)) return new(("part", i), PartBox(i), Round(16));
+        if (!List.Contains(p)) return null;
+        // Рядок, який лише щось повідомляє, не кнопка.
+        for (int i = 0; i < Count; i++) if (Box(i).Contains(p)) return Cards || Rows[i].Press is not null || Rows[i].Level is not null ? new(("row", _part, i), Box(i), Cards ? Round(12) : Round(14)) : null;
+        return null;
+    }
+
     public override Leave Click(Point p)
     {
         if (BackBox.Contains(p)) return Leave.Back;
-        if (_inside && StepBox.Contains(p)) { Back(); return Leave.Stay; }
+        if (_sub is not null && StepBox.Contains(p)) { Back(); return Leave.Stay; }
         for (int i = 0; i < Parts.Length; i++) if (PartBox(i).Contains(p)) { Show(i); _inside = false; return Leave.Stay; }
         if (!List.Contains(p)) return Leave.Stay;
         for (int i = 0; i < Count; i++)
@@ -276,7 +317,7 @@ internal sealed class SettingsPage : Page
     private static double CardPitch => CardH + 48;
 
     private Rect BackBox => Place(Left, SideMenu ? 72 : 110, 46, 46);
-    /// <summary>На крок назад: з вкладеного екрана до розділу, з розділу до їх переліку.</summary>
+    /// <summary>Вихід із вкладеного екрана. У самому розділі її нема: решту розділів видно ліворуч.</summary>
     private Rect StepBox => Place(PanelX + 20, Top + 13, 40, 40);
     private Rect PartBox(int i) => Place(Left, Top + i * PartPitch, 370, 70);
     /// <summary>Видима частина праворуч, під поясненням розділу.</summary>
@@ -291,11 +332,11 @@ internal sealed class SettingsPage : Page
 
     private Rect Bar(Rect row) => new(row.Right - 330 * K, row.Y + row.Height / 2 - 4 * K, 230 * K, 8 * K);
 
-    private double TargetScroll()
-    {
-        double pitch = Cards ? CardPitch : RowPitch, at = (Cards ? _index / Columns : _index) * pitch, total = (Cards ? (Count + Columns - 1) / Columns : Count) * pitch, room = Bottom - Top - 88;
-        return total <= room || !_inside ? 0 : Math.Clamp(at - (room - pitch) / 2, 0, total - room) * K;
-    }
+    private const double Room = Bottom - Top - 88;
+    private double Pitch => Cards ? CardPitch : RowPitch;
+    protected override (double At, double End) Scrolled => (_scroll, Math.Max((Cards ? (Count + Columns - 1) / Columns : Count) * Pitch - Room, 0) * K);
+    private double TargetScroll() => ScrollTo(_inside ? Math.Clamp(((Cards ? _index / Columns : _index) * Pitch - (Room - Pitch) / 2) * K, 0, Scrolled.End) : 0);
+    public override void Wheel(Point p, double by) { if (List.Contains(p)) base.Wheel(p, by); }
 
     // ---------- малювання ----------
 
@@ -326,15 +367,12 @@ internal sealed class SettingsPage : Page
 
         dc.DrawRoundedRectangle(PanelGlass, null, Place(PanelX, Top, PanelW, Bottom - Top), Round(20), Round(20));
         double x = (PanelX + 30) * K;
-        if (_inside)
+        if (_sub is { } sub)
         {
             var step = StepBox;
             dc.DrawEllipse(Focus, null, new Point(step.X + step.Width / 2, step.Y + step.Height / 2), step.Width / 2, step.Height / 2);
             Write(dc, "\uE72B", step.X + step.Width / 2, step.Y + 11 * K, 18 * K, Fore, Glyphs, center: true);
             x = step.Right + 14 * K;
-        }
-        if (_sub is { } sub)
-        {
             var title = Layout($"{sub.Title}   ", 18 * K, Fore, Font, 420 * K, 1);
             dc.DrawText(title, new Point(x, (Top + 24) * K));
             x += title.WidthIncludingTrailingWhitespace + 8 * K;
@@ -399,7 +437,7 @@ internal sealed class SettingsPage : Page
         if (on) dc.DrawRoundedRectangle(Focus, null, b, Round(14), Round(14));
         else if (i < Rows.Length - 1) dc.DrawRectangle(Focus, null, new Rect(b.X + 16 * K, b.Bottom + 3 * K, b.Width - 32 * K, 1 * K));
         var name = Layout(row.Name, 20 * K, Fore, Font, 520 * K, 1);
-        var note = row.Note.Length > 0 ? Layout(row.Note, 15 * K, Dim, Font, (row.Value?.Invoke() is { Length: > 0 } ? 480 : 800) * K, 1) : null;
+        var note = row.Note.Length > 0 ? Layout(row.Note, 15 * K, Dim, Font, (row.Value?.Invoke() is { Length: > 0 } || row.Button is not null ? 600 : 800) * K, 1) : null;
         double y = b.Y + (b.Height - name.Height - (note?.Height + 2 * K ?? 0)) / 2, right = b.Right - 20 * K, middle = b.Y + b.Height / 2;
         dc.DrawText(name, new Point(b.X + 18 * K, y));
         if (note is not null) dc.DrawText(note, new Point(b.X + 18 * K, y + name.Height + 2 * K));
@@ -425,6 +463,13 @@ internal sealed class SettingsPage : Page
             var center = new Point(right - 13 * K, middle);
             dc.DrawEllipse(check() ? ButtonFill : null, new Pen(check() ? ButtonFill : Dim, 2 * K), center, 12 * K, 12 * K);
             if (check()) Write(dc, "\uE73E", center.X, middle - 7 * K, 14 * K, ButtonInk, Glyphs, center: true);
+        }
+        else if (row.Button is { } button)
+        {
+            var label = Layout(button(), 17 * K, on ? ButtonInk : Fore, Font, 260 * K, 1);
+            var pill = new Rect(right - label.Width - 44 * K, middle - 20 * K, label.Width + 44 * K, 40 * K);
+            dc.DrawRoundedRectangle(on ? ButtonFill : Focus, on ? null : new Pen(Dim, 1.2 * K), pill, Math.Min(Round(20), 20 * K), Math.Min(Round(20), 20 * K));
+            dc.DrawText(label, new Point(pill.X + 22 * K, middle - label.Height / 2));
         }
         else if (row.Press is not null)
         {

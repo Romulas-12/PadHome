@@ -30,7 +30,7 @@ Every field is optional. What you leave out, or get wrong, comes from the `base`
 | `base` | folder name of the theme to start from |
 | `colors`, `light`, `dark` | colours for both modes, then the ones only for the light or the dark mode of Windows. With `colors` alone the theme looks the same in both |
 | `colors.tint` | how much of the Windows colour to mix into the background and panels, 0 to 0.5 |
-| `colors.background`, `colors.switcher` | three colours, top to bottom |
+| `colors.background` | three colours, top to bottom |
 | `colors.text`, `dim`, `focus`, `panel`, `outline`, `accent`, `button`, `buttonText` | `#RRGGBB`, or `"windows"` for the Windows colour, lightened or darkened if it would be hard to see. `buttonText` can be `"auto"` |
 | `colors.tiles` | colours of the Start tiles; captions on them are white |
 | `colors.lights` | slowly moving glows behind everything; `[]` for none |

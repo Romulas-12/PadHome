@@ -12,5 +12,6 @@
     <Compile Include="..\..\src\PadHome\ExtensionLogic.cs" />
     <Compile Include="..\..\src\PadHome\Lang.cs" />
     <Compile Include="..\..\src\PadHome\GameLogic.cs" />
+    <Compile Include="..\..\src\PadHome\UpdateLogic.cs" />
   </ItemGroup>
 </Project>

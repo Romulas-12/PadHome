@@ -6,7 +6,7 @@ using static PadHome.Lang;
 namespace PadHome;
 
 /// <summary>
-/// Головний екран, перемикач вікон і «Пуск». Перемикач: кнопка PS або Ctrl+Alt+Home / Ctrl+Alt+M.
+/// Головний екран і «Пуск». Кнопка PS або Ctrl+Alt+Home / Ctrl+Alt+M: сюди й назад; у режимі Xbox PS відкриває перемикач самої Windows.
 /// Без параметрів показує головний екран; --background: лише чекає на кнопку; --open, --open-start: одразу перемикач чи «Пуск»;
 /// --no-downloads: не завантажувати картинок до ігор.
 /// PS коротко: перемикач, двічі: попереднє вікно, довго: головний екран.
@@ -14,7 +14,6 @@ namespace PadHome;
 internal static class Program
 {
     private static Application _app = null!;
-    private static Overlay _overlay = null!;
     private static Home _home = null!;
     private static HwndSource? _hotKeys;
 
@@ -47,35 +46,39 @@ internal static class Program
             last = e.Exception.Message;
             e.Handled = true;
         };
-        _overlay = new Overlay(Windows, () => { _home.ShowPage(PageId.Apps); _overlay.LeaveTo(_home.Handle); }, ShowDesktop, () =>
+        Artwork.Allowed = !args.Contains("--no-downloads");
+        _home = new Home(() =>
         [
             ("\uE708", () => T("Сон", "Sleep"), Sleep),
             ("\uE777", () => T("Перезапустити", "Restart"), () => Power("/r /t 0")),
             ("\uE7E8", () => T("Вимкнути", "Shut down"), () => Power("/s /t 0")),
             ("\uE748", () => T("Змінити користувача", "Switch user"), () => { if (!Native.SwitchUser()) Log.Write("Не вдалося показати екран входу"); }),
             ("\uF3B1", () => T("Вийти з користувача", "Sign out"), () => Power("/l")),
-            // Домашній застосунок закривати нема сенсу: у повноекранному режимі лишився б порожній екран.
-            .. Native.XboxModeActive == true ? Array.Empty<(string, Func<string>, Action)>() : [("\uE8BB", () => T("Закрити PadHome", "Quit PadHome"), () => _app.Shutdown())]
+            ("\uE8BB", () => T("Закрити PadHome", "Quit PadHome"), () => _app.Shutdown())
         ]);
-        Artwork.Allowed = !args.Contains("--no-downloads");
-        _home = new Home(() => _overlay.Restyle());
-        _mouseHint = new Hint(() => [(T("Правий стик", "Right stick"), T("Курсор", "Cursor")), ("R2", T("Натиснути", "Click")), (T("Лівий стик", "Left stick"), T("Гортати", "Scroll")), ("△", T("Клавіатура", "Keyboard")), ("○", "Esc"), ("PS", T("Перемикач", "Switcher"))]);
+        _mouseHint = new Hint(() => [(T("Правий стик", "Right stick"), T("Курсор", "Cursor")), ("R2", T("Натиснути", "Click")), (T("Лівий стик", "Left stick"), T("Гортати", "Scroll")), ("△", T("Клавіатура", "Keyboard")), ("○", "Esc"), ("PS", Native.XboxModeActive == true ? T("Перемикач", "Switcher") : "PadHome")]);
         Native.HomeWindow = _home.Handle;
-        _overlay.Opening += () => _home.Uncover(IntPtr.Zero);
         Batteries.Changed += () => _app.Dispatcher.BeginInvoke(CheckBatteries);
         var watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };   // у грі заряд питаємо рідко
         watch.Tick += (_, _) => { if (Native.SessionOnScreen) Batteries.Refresh(); };
         watch.Start();
+        Updates.Clean();
+        if (!args.Contains("--no-updates"))
+        {
+            // Перший раз не одразу: під час входу в Windows мережі ще може не бути.
+            var check = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            check.Tick += (_, _) => { check.Interval = TimeSpan.FromHours(12); Updates.Check(); };
+            check.Start();
+        }
         RegisterHotKeys();
         // Windows віддає фокус щойно запущеній програмі, навіть коли її вікна сховані.
-        _app.Dispatcher.BeginInvoke(() => { if (!_overlay.IsOpen && !_home.InFront && Native.OwnsForeground()) Native.BringToFront(front); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        _app.Dispatcher.BeginInvoke(() => { if (!_home.InFront && Native.OwnsForeground()) Native.BringToFront(front); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
         var waiting = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => _app.Dispatcher.BeginInvoke(GoHome), null, Timeout.Infinite, false);
         using var stop = new CancellationTokenSource();
         var pad = new PadReader(TimeSpan.FromMilliseconds(800), e => _app.Dispatcher.BeginInvoke(() => OnPad(e)), OnPadState);
         var work = Task.Run(() => pad.RunAsync(stop.Token));
-        if (args.Contains("--open")) _app.Dispatcher.BeginInvoke(_overlay.Open);
-        else if (args.Contains("--open-start")) _home.ShowPage(PageId.Apps);
+        if (args.Contains("--open-start")) _home.ShowPage(PageId.Apps);
         else if (!args.Contains("--background")) _home.Show();
 
         _app.Run();
@@ -146,7 +149,7 @@ internal static class Program
         _hotKeys = new HwndSource(new HwndSourceParameters("PadHome hotkeys") { ParentWindow = new IntPtr(-3) });   // вікно лише для повідомлень
         _hotKeys.AddHook((IntPtr _, int message, IntPtr _, IntPtr _, ref bool handled) =>
         {
-            if (message == 0x312) { handled = true; _overlay.Toggle(); }
+            if (message == 0x312) { handled = true; Toggle(); }
             return IntPtr.Zero;
         });
         const uint controlAltNoRepeat = 0x4003;
@@ -154,56 +157,29 @@ internal static class Program
             if (!Native.RegisterHotKey(_hotKeys.Handle, id, controlAltNoRepeat, key)) Log.Write($"{name}: зайнято іншою програмою");
     }
 
-    /// <summary>У режимі Xbox кнопка PS відкриває перемикач самої Windows, а не наш.</summary>
-    private static bool SystemSwitcher => Native.XboxModeActive == true && !_overlay.IsOpen;
-
     private static void OnPad(PadEvent e)
     {
         if (!Native.SessionOnScreen) return;
-        Input.Use(true);
+        Input.Use(Device.Pad);
         switch (e)
         {
-            case PadEvent.PsShort when SystemSwitcher: if (Native.SystemSwitcherInFront()) Native.TapEscape(); else Native.TapWin(); break;
-            case PadEvent.PsShort: _overlay.Toggle(); break;
-            case PadEvent.PsDouble: if (_overlay.IsOpen) _overlay.Dismiss(); else SwitchToPrevious(); break;
+            case PadEvent.PsShort when Native.XboxModeActive == true: if (Native.SystemSwitcherInFront()) Native.TapEscape(); else Native.TapWin(); break;
+            case PadEvent.PsShort: Toggle(); break;
+            case PadEvent.PsDouble: SwitchToPrevious(); break;
             case PadEvent.PsLong: if (Native.SystemSwitcherInFront()) Native.TapEscape(); GoHome(); break;
-            default: if (_overlay.IsOpen) _overlay.Handle(e); else if (_home.InFront) _home.Do(e); return;
+            default: if (_home.InFront) _home.Do(e); return;
         }
         Log.Write($"Кнопка: {e}{(Native.XboxModeActive == true ? $", режим Xbox, спереду {Native.ForegroundProcess()}" : "")}");
     }
 
-    private static List<(IntPtr, string, string?)> Windows() => [.. Native.AppWindows().Select(w => (w.Handle, w.Title, Native.ProcessPath(w.Process)))];
+    private static void GoHome() => _home.ShowPage(PageId.Home);
 
-    private static void GoHome()
-    {
-        _home.ShowPage(PageId.Home);
-        if (_overlay.IsOpen) _overlay.LeaveTo(_home.Handle);
-    }
+    /// <summary>Поза режимом Xbox перемикача нема: кнопка веде на головний екран, а з нього назад до програми.</summary>
+    private static void Toggle() { if (_home.InFront) SwitchToPrevious(); else GoHome(); }
 
     private static void SwitchToPrevious()
     {
         if (WindowOrder.Previous(Native.AppWindows().Select(w => w.Handle).ToList(), Native.GetForegroundWindow()) is { } window) Native.BringToFront(window);
-    }
-
-    private static void ShowDesktop()
-    {
-        if (Native.XboxModeActive == true) { LeaveMode(); return; }
-        _home.Hide();
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
-        shell.MinimizeAll();
-    }
-
-    /// <summary>Головний екран ховаємо лише після виходу з режиму: Windows може перепитати, і користувач може передумати.</summary>
-    private static async void LeaveMode()
-    {
-        if (!Native.LeaveXboxMode()) { Log.Write("Вийти з повноекранного режиму не вдалося"); return; }
-        for (int i = 0; i < 120; i++)
-        {
-            await Task.Delay(250);
-            if (Native.XboxModeActive == true) continue;
-            _home.Hide();
-            return;
-        }
     }
 
     private static void Sleep()

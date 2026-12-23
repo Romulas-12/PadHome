@@ -20,7 +20,6 @@ public sealed record ThemeSpec
     public string Author { get; init; } = "";
 
     public int[] Background { get; init; } = [0x1C1F22, 0x121416, 0x0C0D0F];   // згори вниз
-    public int[] Switcher { get; init; } = [0x4A4D4C, 0x242626, 0x0E110F];
     public int Text { get; init; } = 0xFFFFFF;
     public int Dim { get; init; } = 0xB4B8BE;
     public int Focus { get; init; } = 0x4A5055;
@@ -82,7 +81,7 @@ public sealed record ThemeSpec
 
     private static ThemeSpec WithColors(ThemeSpec basis, JsonElement colors) => basis with
     {
-        Background = Colors(colors, "background", 3) ?? basis.Background, Switcher = Colors(colors, "switcher", 3) ?? basis.Switcher,
+        Background = Colors(colors, "background", 3) ?? basis.Background,
         Text = Color(colors, "text") ?? basis.Text, Dim = Color(colors, "dim") ?? basis.Dim, Focus = Color(colors, "focus") ?? basis.Focus, Panel = Color(colors, "panel") ?? basis.Panel,
         Outline = Color(colors, "outline") ?? basis.Outline, Accent = Color(colors, "accent") ?? basis.Accent,
         Button = Color(colors, "button") ?? basis.Button, ButtonText = Color(colors, "buttonText") ?? basis.ButtonText,
@@ -101,7 +100,7 @@ public sealed record ThemeSpec
         int button = Own(Button);
         return this with
         {
-            Background = back, Switcher = [.. Switcher.Select(Tinted)], Focus = Tinted(Focus), Panel = Tinted(Panel),
+            Background = back, Focus = Tinted(Focus), Panel = Tinted(Panel),
             Text = Own(Text), Dim = Own(Dim), Outline = Own(Outline), Accent = Own(Accent), Button = button,
             ButtonText = ButtonText < 0 ? Contrast(button, 0xFFFFFF) >= Contrast(button, 0x101418) ? 0xFFFFFF : 0x101418 : ButtonText,
             Tiles = [.. Tiles.Select(c => c < 0 ? Readable(look.Accent, [0xFFFFFF], 4.5) : c)], Lights = [.. Lights.Select(c => c < 0 ? look.Accent : c)]

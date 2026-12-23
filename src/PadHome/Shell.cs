@@ -12,39 +12,6 @@ internal sealed record AppInfo(string Name, string Id, string? Exe)
     public ImageSource? Icon { get; set; }
 }
 
-/// <summary>Живі зображення вікон, які малює сама Windows (DWM).</summary>
-internal static class Thumbnail
-{
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Properties
-    {
-        public int Flags; public Rect Destination, Source; public byte Opacity;
-        [MarshalAs(UnmanagedType.Bool)] public bool Visible;
-        [MarshalAs(UnmanagedType.Bool)] public bool ClientOnly;
-    }
-
-    [DllImport("dwmapi.dll")] private static extern int DwmRegisterThumbnail(IntPtr destination, IntPtr source, out IntPtr thumbnail);
-    [DllImport("dwmapi.dll")] private static extern int DwmUnregisterThumbnail(IntPtr thumbnail);
-    [DllImport("dwmapi.dll")] private static extern int DwmUpdateThumbnailProperties(IntPtr thumbnail, ref Properties properties);
-
-    public static IntPtr Register(IntPtr destination, IntPtr source) => DwmRegisterThumbnail(destination, source, out var t) == 0 ? t : IntPtr.Zero;
-    public static void Unregister(IntPtr thumbnail) { if (thumbnail != IntPtr.Zero) _ = DwmUnregisterThumbnail(thumbnail); }
-
-    /// <param name="scale">Пікселів екрана в одиниці WPF.</param>
-    public static void Place(IntPtr thumbnail, Box box, double scale, bool visible)
-    {
-        if (thumbnail == IntPtr.Zero) return;
-        var p = new Properties
-        {
-            Flags = 0x1 | 0x4 | 0x8 | 0x10,   // місце, прозорість, видимість, без рамки вікна
-            Destination = new Rect { Left = (int)Math.Round(box.X * scale), Top = (int)Math.Round(box.Y * scale), Right = (int)Math.Round((box.X + box.Width) * scale), Bottom = (int)Math.Round((box.Y + box.Height) * scale) },
-            Opacity = 255, Visible = visible, ClientOnly = true
-        };
-        _ = DwmUpdateThumbnailProperties(thumbnail, ref p);
-    }
-}
-
 /// <summary>Встановлені програми з тієї самої теки, що й «Пуск» Windows, та їхні значки.</summary>
 internal static class Apps
 {
@@ -107,18 +74,6 @@ internal static class Apps
 
     public static ImageSource? AppIcon(string id) => Load(Folder + id);
     public static ImageSource? FileIcon(string path) => Load(path);
-
-    /// <summary>Значок вікна: спершу за його застосунком (так позначено й застосунки з магазину), потім за файлом програми.</summary>
-    public static ImageSource? WindowIcon(IntPtr window, string? exe)
-    {
-        if (window == Native.HomeWindow) return Own.Value;
-        var id = WindowAppId(window);
-        return (id is null ? null : Load(Folder + id)) ?? (exe is null ? null : Load(exe));
-    }
-
-    /// <summary>Власна іконка береться з програми: після оновлення Windows ще довго показує стару зі свого кешу.</summary>
-    private static readonly Lazy<ImageSource> Own = new(() =>
-        BitmapDecoder.Create(new Uri("pack://application:,,,/PadHome.ico"), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames.MaxBy(f => f.PixelWidth)!);
 
     public static string? WindowAppId(IntPtr window)
     {

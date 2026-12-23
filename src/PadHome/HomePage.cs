@@ -8,7 +8,7 @@ namespace PadHome;
 /// <summary>Ігри. Що саме є на екрані й у якому порядку, каже тема: ряд улюблених, ряд останніх, вибрана гра, бібліотека.</summary>
 internal sealed class HomePage(double width, double height, double k, Action<Game> play, Action<Game> favorite) : Page(width, height, k)
 {
-    private const double Small = 100, Big = 164, RowHeight = 174, InfoHeight = 300, Visible = 846;
+    private const double Small = 100, Big = 164, RowHeight = 174, InfoHeight = 294, Visible = 846;
     private const int RowMax = 11;
 
     /// <param name="Titled">Ряд не перший, тому має заголовок.</param>
@@ -34,9 +34,11 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
 
     public override Game? Backdrop => Chosen;
     public override double Clarity => _sections.Any(s => s.Kind == "info") ? 1 - Math.Clamp(_scroll / (300 * K), 0, 1) : 0;
+    /// <summary>Перемикач вікон є лише в режимі Xbox, від самої Windows.</summary>
+    private static (string, string)[] Ps => Native.XboxModeActive == true ? [("PS", T("Перемикач", "Switcher"))] : [];
     public override (string, string)[] Hints => Chosen is { } g
-        ? [("✕", T("Грати", "Play")), ("□", g.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites")), ("L1 R1", T("Вкладки", "Tabs")), ("PS", T("Перемикач", "Switcher"))]
-        : [("L1 R1", T("Вкладки", "Tabs")), ("PS", T("Перемикач", "Switcher"))];
+        ? [("✕", T("Грати", "Play")), ("□", g.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites")), ("L1 R1", T("Вкладки", "Tabs")), .. Ps]
+        : [("L1 R1", T("Вкладки", "Tabs")), .. Ps];
 
     public int Count(IStore store) => _games.Count(g => g.Store == store.Name);
 
@@ -74,6 +76,8 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         if (!Stops.Contains(_from)) _from = First;
         if (!Stops.Contains(_focus)) _focus = First;
     }
+
+    public override object Selection => (_focus, _at.GetValueOrDefault(Source), _button);
 
     public override Leave Do(PadEvent e)
     {
@@ -120,6 +124,22 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         return Leave.Stay;
     }
 
+    public override Hover? Under(Point p)
+    {
+        foreach (var s in _sections)
+        {
+            if (s.Kind == "info")
+            {
+                if (Chosen is null) continue;
+                if (ButtonBox(s) is var play && play.Contains(p)) return new("play", play, Math.Min(Round(39), 39 * K));
+                if (HeartBox(s) is var heart && heart.Contains(p)) return new("heart", heart, 39 * K);
+                continue;
+            }
+            for (int i = 0; i < Items(s.Kind).Count; i++) if (Box(s, i) is var box && box.Contains(p)) return new((s.Kind, i), box, s.Kind == "library" ? Round(10) : Round(18));
+        }
+        return null;
+    }
+
     public override Leave Click(Point p)
     {
         foreach (var s in _sections)
@@ -153,12 +173,15 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         return moving | _outline.Step(section is null ? default : _focus == "info" ? _button == 1 ? HeartBox(section) : ButtonBox(section) : Box(section, _at[_focus]), Focused && Chosen is not null, dt);
     }
 
-    private double TargetScroll()
+    protected override (double At, double End) Scrolled => (_scroll, _sections.Count == 0 ? 0 : Math.Max(_sections[^1].Y + _sections[^1].Height - 21 - Visible, 0) * K);
+    private double TargetScroll() => ScrollTo(ChosenScroll());
+
+    private double ChosenScroll()
     {
         if (_sections.FirstOrDefault(s => s.Kind == _focus) is not { } s) return 0;
         double top = s.Kind == "library" ? s.Y + 46 + _at["library"] / Columns * PitchY : s.Y, bottom = s.Kind == "library" ? top + CoverH : s.Y + s.Height;
         if (bottom <= Visible) return 0;
-        return Math.Clamp(top - 410, 0, Math.Max(_sections[^1].Y + _sections[^1].Height - 21 - Visible, 0)) * K;
+        return Math.Clamp((top - 410) * K, 0, Scrolled.End);
     }
 
     // ---------- розташування ----------
@@ -183,9 +206,9 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         return r;
     }
 
-    private Rect ButtonBox(Section s) { var r = Place(Left, s.Y + 228, 160, 50); r.Y -= _scroll; return r; }
+    private Rect ButtonBox(Section s) { var r = Place(Left, s.Y + 200, 260, 78); r.Y -= _scroll; return r; }
 
-    private Rect HeartBox(Section s) { var r = Place(Left + 178, s.Y + 228, 50, 50); r.Y -= _scroll; return r; }
+    private Rect HeartBox(Section s) { var r = Place(Left + 280, s.Y + 200, 78, 78); r.Y -= _scroll; return r; }
 
     // ---------- малювання ----------
 
@@ -210,14 +233,14 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
                 dc.Pop();
             }
         }
-        Outline(dc, _outline, _focus switch { "library" => Round(10), "info" => Math.Min(_button == 1 ? 25 * K : Round(25), 25 * K), _ => Round(18) });
+        Outline(dc, _outline, _focus switch { "library" => Round(10), "info" => Math.Min(_button == 1 ? 39 * K : Round(39), 39 * K), _ => Round(18) });
         dc.Pop();
     }
 
     private void DrawRow(DrawingContext dc, Section s)
     {
         var items = Items(s.Kind);
-        if (s.Titled) Write(dc, s.Kind == "recent" ? T("Останні", "Recent") : T("Улюблені", "Favourites"), Left * K, s.Y * K - _scroll, 23 * K, Fore, Font);
+        if (s.Titled) Write(dc, s.Kind == "recent" ? T("Останні", "Recent") : T("Улюблені", "Favourites"), Left * K, (s.Y - 6) * K - _scroll, 30 * K, Fore, Font);
         for (int i = 0; i < items.Count; i++)
         {
             var box = Box(s, i);
@@ -238,7 +261,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
 
     private void DrawLibrary(DrawingContext dc, Section s)
     {
-        Write(dc, T("Бібліотека", "Library"), Left * K, s.Y * K - _scroll, 23 * K, Fore, Font);
+        Write(dc, T("Бібліотека", "Library"), Left * K, (s.Y - 6) * K - _scroll, 30 * K, Fore, Font);
         for (int i = 0; i < _games.Count; i++)
         {
             var box = Box(s, i);
@@ -252,7 +275,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
     {
         dc.PushOpacity(_info);
         dc.PushTransform(new TranslateTransform((1 - _info) * -24 * K, 0));
-        double y = s.Y * K - _scroll, bottom = y + 170 * K;
+        double y = s.Y * K - _scroll, bottom = y + 148 * K;
         if (game.Logo is { } logo)
         {
             double size = Math.Min(400 * K / logo.Width, 140 * K / logo.Height), w = logo.Width * size, h = logo.Height * size;
@@ -263,16 +286,16 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             var name = Layout(game.Name, 50 * K, Fore, Font, 1000 * K, 1);
             dc.DrawText(name, new Point(Left * K, bottom - name.Height));
         }
-        Write(dc, $"{game.Store}   ·   {GameText.Played(game.LastPlayed, game.Total, DateTime.Now)}", Left * K, y + 185 * K, 18 * K, Fore, Font);
+        Write(dc, $"{game.Store}   ·   {GameText.Played(game.LastPlayed, game.Total, DateTime.Now)}", Left * K, y + 160 * K, 19 * K, Fore, Font);
         var button = ButtonBox(s);
-        double round = Math.Min(Round(25), 25 * K);
+        double round = Math.Min(Round(39), 39 * K);
         dc.DrawRoundedRectangle(ButtonFill, null, button, round, round);
-        var text = Layout(T("Грати", "Play"), 19 * K, ButtonInk, Font, 0, 1);
+        var text = Layout(T("Грати", "Play"), 34 * K, ButtonInk, Font, 0, 1);
         dc.DrawText(text, new Point(button.X + (button.Width - text.Width) / 2, button.Y + (button.Height - text.Height) / 2));
         var heart = HeartBox(s);
         dc.DrawEllipse(PanelGlass, new Pen(Focus, 1.5 * K), new Point(heart.X + heart.Width / 2, heart.Y + heart.Height / 2), heart.Width / 2, heart.Height / 2);
-        Write(dc, game.Favorite ? "\uEB52" : "\uEB51", heart.X + heart.Width / 2, heart.Y + 13 * K, 24 * K, game.Favorite ? Heart : Fore, Glyphs, center: true);
-        if (_focus == "info" && _button == 1 && Focused) Write(dc, game.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"), heart.Right + 16 * K, heart.Y + 13 * K, 18 * K, Fore, Font);
+        Write(dc, game.Favorite ? "\uEB52" : "\uEB51", heart.X + heart.Width / 2, heart.Y + 21 * K, 36 * K, game.Favorite ? Heart : Fore, Glyphs, center: true);
+        if (_focus == "info" && _button == 1 && Focused) Write(dc, game.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"), heart.Right + 16 * K, heart.Y + 25 * K, 21 * K, Fore, Font);
         dc.Pop();
         dc.Pop();
     }

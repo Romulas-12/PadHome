@@ -8,11 +8,10 @@ namespace PadHome;
 /// <summary>«Пуск»: плитки встановлених програм, закріплені перші.</summary>
 internal sealed class AppsPage : Page
 {
-    private const int Rows = 4;
-    private const double GroupGap = 44;
-    // З вкладками вгорі заголовок зайвий, тому плитки більші.
-    private static double Tile => SideMenu ? 146 : 156;
-    private static double Pitch => Tile + 10;
+    private const int Columns = 9;
+    private const double GroupGap = 60, Visible = 846;   // Visible: нижче вже підказки
+    private static double Pitch => (1510 - Left) / Columns;
+    private static double Tile => Pitch - 10;
     private static double TilesTop => SideMenu ? 196 : 164;
 
     private readonly Action<AppInfo> _launch;
@@ -21,7 +20,7 @@ internal sealed class AppsPage : Page
     private volatile Dictionary<string, ImageSource> _icons = [];   // перечитувати всі значки щоразу надто повільно
     private List<(string Name, List<AppInfo> Items)> _groups = [];
     private readonly HashSet<string> _pinned = Apps.Pinned();
-    private TileGrid _grid = new([0], Rows);
+    private TileGrid _grid = new([0], Columns);
     private int _tile;
     private double _scroll, _enter;
     private readonly Glide _outline = new();
@@ -70,9 +69,11 @@ internal sealed class AppsPage : Page
         var pinned = _apps.Where(a => _pinned.Contains(a.Id)).ToList();
         if (pinned.Count > 0) _groups.Add((T("Закріплені", "Pinned"), pinned));
         _groups.Add((T("Усі програми", "All apps"), _apps.Where(a => !_pinned.Contains(a.Id)).ToList()));
-        _grid = new TileGrid([.. _groups.Select(g => g.Items.Count)], Rows);
+        _grid = new TileGrid([.. _groups.Select(g => g.Items.Count)], Columns);
         _tile = Math.Clamp(_tile, 0, Math.Max(_grid.Count - 1, 0));
     }
+
+    public override object Selection => _tile;
 
     public override Leave Do(PadEvent e)
     {
@@ -107,9 +108,15 @@ internal sealed class AppsPage : Page
         return Leave.Stay;
     }
 
+    public override Hover? Under(Point p)
+    {
+        for (int i = 0; i < _grid.Count; i++) if (Box(i) is var box && box.Contains(p)) return new(i, box, Round(12));
+        return null;
+    }
+
     public override Leave Click(Point p)
     {
-        for (int i = 0; i < _grid.Count; i++) if (Box(i).Contains(p)) { if (i == _tile) Do(PadEvent.Accept); else _tile = i; break; }
+        for (int i = 0; i < _grid.Count; i++) if (Box(i).Contains(p)) { _tile = i; Do(PadEvent.Accept); break; }
         return Leave.Stay;
     }
 
@@ -123,33 +130,31 @@ internal sealed class AppsPage : Page
     private Rect Box(int i)
     {
         var (group, column, row) = _grid.Place(i);
-        var r = Place(Left + column * Pitch + group * GroupGap, TilesTop + row * Pitch, Tile, Tile);
-        r.X -= _scroll;
+        var r = Place(Left + column * Pitch, TilesTop + row * Pitch + group * GroupGap, Tile, Tile);
+        r.Y -= _scroll;
         return r;
     }
 
-    private double TargetScroll()
-    {
-        if (_grid.Count == 0) return 0;
-        double left = Box(_tile).X + _scroll, right = Box(_grid.Count - 1).Right + _scroll + 70 * K;
-        return Math.Clamp(left - W * 0.42, 0, Math.Max(right - W, 0));
-    }
+    protected override (double At, double End) Scrolled => (_scroll, _grid.Count == 0 ? 0 : Math.Max(Box(_grid.Count - 1).Bottom + _scroll - Visible * K, 0));
+    private double TargetScroll() => _grid.Count == 0 ? 0 : ScrollTo(Math.Clamp(Box(_tile).Y + _scroll - H * 0.42, 0, Scrolled.End));
 
     public override void Draw(DrawingContext dc)
     {
         if (SideMenu) Title(dc, T("Пуск", "Start"));
         if (_grid.Count == 0) { Write(dc, T("Збираю список програм…", "Listing your apps…"), Left * K, TilesTop * K, 22 * K, Dim, Light); return; }
+        // Угорі плитки ховаються під вкладками, а не перекривають їх.
+        dc.PushClip(new RectangleGeometry(new Rect(0, _scroll > 1 ? (SideMenu ? 130 : 92) * K : 0, W, H)));
         int index = 0;
         foreach (var (name, items) in _groups)
         {
-            if (items.Count > 0) Write(dc, name, Box(index).X, (TilesTop - 42) * K, 20 * K, Dim, Font);
+            if (items.Count > 0) Write(dc, name, Left * K, Box(index).Y - 42 * K, 20 * K, Dim, Font);
             foreach (var app in items)
             {
                 var box = Box(index);
-                // Плитки з'являються хвилею зліва направо.
-                double t = Math.Clamp((_enter - (box.X / W) * 0.35 - index % Rows * 0.03) / 0.3, 0, 1), shown = 1 - Math.Pow(1 - t, 3);
+                // Плитки з'являються хвилею згори вниз.
+                double t = Math.Clamp((_enter - (box.Y / H) * 0.35 - index % Columns * 0.012) / 0.3, 0, 1), shown = 1 - Math.Pow(1 - t, 3);
                 index++;
-                if (box.X > W || box.Right < 0 || shown <= 0) continue;
+                if (box.Y > H || box.Bottom < 0 || shown <= 0) continue;
                 dc.PushOpacity(shown);
                 dc.PushTransform(new ScaleTransform(0.86 + 0.14 * shown, 0.86 + 0.14 * shown, box.X + box.Width / 2, box.Y + box.Height / 2));
                 dc.DrawRoundedRectangle(Tiles[Math.Abs(StableHash(app.Id)) % Tiles.Length], null, box, Round(12), Round(12));
@@ -162,5 +167,6 @@ internal sealed class AppsPage : Page
             }
         }
         Outline(dc, _outline, Round(12));
+        dc.Pop();
     }
 }
