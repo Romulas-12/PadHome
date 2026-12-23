@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Лаунчер: візуал екранів</title>
+<style>
+:root{--bg:#0f1113;--rail:#1b1e21;--panel:#262b2c;--focus:#4a5055;--text:#fff;--dim:#b4b8be;--mark:#e83a3a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:var(--text);font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+body{display:flex;flex-direction:column}
+nav{display:flex;gap:8px;padding:10px 14px;background:#08090a;flex-wrap:wrap;align-items:center}
+nav button{background:var(--rail);color:var(--dim);border:1px solid #2e3337;border-radius:8px;padding:7px 14px;font:600 14px inherit;font-family:inherit;cursor:pointer}
+nav button[aria-pressed=true]{color:#fff;border-color:#fff}
+nav span{color:#8a9097;font-size:13px;margin-left:auto}
+.wrap{flex:1;display:grid;place-items:center;overflow:hidden;min-height:0}
+/* Екран 1600x900, масштабується цілком. */
+.screen{width:1600px;height:900px;position:relative;overflow:hidden;background:var(--bg);display:none;flex:none}
+.screen.on{display:block}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.clock{position:absolute;right:42px;top:30px;font-size:38px;font-weight:600}
+.hints{position:absolute;color:var(--dim);font-size:18px;font-weight:600;display:flex;gap:30px}
+/* головний */
+.rail{position:absolute;inset:0 auto 0 0;width:86px;background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:14px;padding:26px 0}
+.rail i{width:62px;height:58px;border-radius:10px;display:grid;place-items:center;color:var(--dim)}
+.rail i.on{background:var(--focus);color:#fff}
+.rail .gap{flex:1}
+.rail .who{width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#2f7d5b,#1b5e8c);display:grid;place-items:center;font-weight:700;font-size:20px;margin-bottom:8px}
+.main{position:absolute;left:150px;right:0;top:0;bottom:0;padding:112px 0 0}
+.hero{display:grid;grid-template-columns:780px 500px;gap:24px}
+.game{position:relative;border-radius:12px;overflow:hidden;background:var(--c);display:flex;flex-direction:column;justify-content:flex-end;padding:22px;isolation:isolate}
+.game::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(circle at 72% 28%,rgba(255,255,255,.28),transparent 42%),linear-gradient(transparent 45%,rgba(0,0,0,.72))}
+.game b{font-size:26px}.game small{font-size:16px;color:#d6dade;margin-top:4px}
+.game .src{position:absolute;right:16px;top:14px;font-size:13px;font-weight:700;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:20px}
+.big{height:340px}.big b{font-size:40px}
+.stack{display:grid;gap:24px}
+.sel{outline:4px solid #fff;outline-offset:4px}
+h2{font-size:28px;margin:34px 0 14px}
+.row{display:flex;gap:20px}
+.cover{width:176px;height:236px;padding:14px;flex:none}.cover b{font-size:18px}
+/* перемикач */
+#sw{background:radial-gradient(80% 100% at 50% 10%,#4a4d4c,#242626 50%,#0e110f)}
+.card{position:absolute;border-radius:16px;overflow:hidden;background:#1a1c20}
+.card header{position:absolute;inset:0 0 auto;padding:20px 28px;display:flex;gap:16px;align-items:center;font-size:26px;font-weight:600;background:linear-gradient(rgba(16,18,21,.92),transparent);z-index:2}
+.ico{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:20px;background:var(--c)}
+.card.on{box-shadow:0 0 0 4px #fff}
+.strip{position:absolute;top:34px;left:0;right:0;display:flex;gap:22px;justify-content:center}
+.strip div{display:grid;gap:8px;justify-items:center}.strip .ico{width:58px;height:58px;font-size:26px}
+.strip u{width:58px;height:8px;border-radius:4px;background:var(--mark)}
+.vol{position:absolute;left:36px;top:36px;display:flex;gap:18px;align-items:center;font-size:22px;color:var(--dim);font-weight:600}
+.bar{position:absolute;left:50%;bottom:62px;translate:-50% 0;background:var(--panel);border-radius:18px;padding:16px;display:flex;gap:12px}
+.bar span{width:76px;height:76px;border-radius:12px;display:grid;place-items:center}
+.bar .on{background:var(--focus);box-shadow:0 0 0 2px #fff}
+.under{position:absolute;bottom:24px;left:0;right:0;text-align:center;color:var(--dim);font-weight:600;font-size:18px}
+/* пуск */
+#st{background:radial-gradient(80% 100% at 50% 10%,#33363a,#191b1e 55%,#0b0c0e)}
+#st h1{position:absolute;left:88px;top:42px;font-weight:300;font-size:60px}
+.groups{position:absolute;left:88px;top:156px;display:flex;gap:60px}
+.groups h3{font-size:22px;color:var(--dim);margin-bottom:14px}
+.tiles{display:grid;grid-auto-flow:column;grid-template-rows:repeat(4,146px);grid-auto-columns:146px;gap:10px}
+.tile{background:var(--c);position:relative;display:grid;place-items:center;font-weight:800;font-size:46px}
+.tile span{position:absolute;left:11px;bottom:9px;font-size:15px;font-weight:600}
+.tile.on{outline:4px solid #fff;outline-offset:1px}
+</style>
+</head>
+<body>
+<nav>
+  <button data-s="hm" aria-pressed="true">1. Головний екран</button>
+  <button data-s="sw" aria-pressed="false">2. Перемикач (PS)</button>
+  <button data-s="st" aria-pressed="false">3. Пуск</button>
+  <span>← → змінюють екран. Ігри й картинки умовні.</span>
+</nav>
+<div class="wrap">
+  <section class="screen on" id="hm" aria-label="Головний екран">
+    <div class="rail">
+      <div class="who">R</div>
+      <i class="on"><svg width="32" height="32" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg></i>
+      <i><svg width="32" height="32" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M13.5 4.5l5 15"/></svg></i>
+      <i><svg width="32" height="32" viewBox="0 0 24 24"><path d="M5 8h14l-1 13H6zM9 8a3 3 0 0 1 6 0"/></svg></i>
+      <i><svg width="32" height="32" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></i>
+      <div class="gap"></div>
+      <i><svg width="32" height="32" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></i>
+      <i><svg width="32" height="32" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/></svg></i>
+    </div>
+    <div class="clock">21:40</div>
+    <div class="main">
+      <div class="hero">
+        <div class="game big sel" style="--c:linear-gradient(120deg,#1d3b5c,#8c4a2f)"><span class="src">Steam</span><b>Остання гра</b><small>Продовжити. Грали вчора, 42 год</small></div>
+        <div class="stack">
+          <div class="game" style="--c:linear-gradient(120deg,#3b2a66,#a03a5f)"><span class="src">Battle.net</span><b>Друга гра</b></div>
+          <div class="game" style="--c:linear-gradient(120deg,#15524a,#3f7d3a)"><span class="src">Steam</span><b>Третя гра</b></div>
+        </div>
+      </div>
+      <h2>Моя бібліотека</h2>
+      <div class="row" id="covers"></div>
+    </div>
+    <div class="hints" style="right:42px;bottom:22px"><span>✕ Грати</span><span>△ Докладніше</span><span>PS Перемикач</span></div>
+  </section>
+
+  <section class="screen" id="sw" aria-label="Перемикач вікон">
+    <div class="vol"><svg width="38" height="38" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>60%</div>
+    <div class="strip">
+      <div><span class="ico" style="--c:#a0522d">Г</span><u></u></div><div><span class="ico" style="--c:#5865a8">D</span></div><div><span class="ico" style="--c:#2f7d5b">H</span></div>
+    </div>
+    <div class="clock">21:40</div>
+    <div class="card" style="left:-413px;top:270px;width:554px;height:312px;--c:#2f7d5b;background:linear-gradient(120deg,#14222a,#25443a)"><header><span class="ico">H</span>Home</header></div>
+    <div class="card on" style="left:395px;top:200px;width:810px;height:456px;--c:#a0522d;background:radial-gradient(circle at 70% 30%,#d58a4e,transparent 45%),linear-gradient(120deg,#1d3b5c,#6d3524)"><header><span class="ico">Г</span>Гра</header></div>
+    <div class="card" style="left:1459px;top:270px;width:554px;height:312px;--c:#5865a8;background:linear-gradient(120deg,#23263a,#343a5c)"><header><span class="ico">D</span>Discord</header></div>
+    <div class="bar">
+      <span class="on"><svg width="36" height="36" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span>
+      <span><svg width="36" height="36" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4"/></svg></span>
+      <span><svg width="36" height="36" viewBox="0 0 24 24"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/></svg></span>
+    </div>
+    <div class="under">Пуск</div>
+  </section>
+
+  <section class="screen" id="st" aria-label="Пуск">
+    <h1>Пуск</h1><div class="clock">21:40</div>
+    <div class="groups" id="groups"></div>
+    <div class="hints" style="left:88px;bottom:30px"><span>✕ Відкрити</span><span>□ Закріпити</span><span>L1 R1 Гортати</span><span>○ Назад</span></div>
+  </section>
+</div>
+<script>
+const col=["#1b5e8c","#2d6a4f","#6a3d8f","#9c4a1a","#8a2545","#2f4b9a","#3e5c66","#5b6b1f"];
+document.getElementById("covers").innerHTML=["Перегони","Острів","Підземелля","Стратегія","Космос","Головоломка","Арена"].map((n,i)=>
+ `<div class="game cover" style="--c:linear-gradient(150deg,${col[i%8]},${col[(i+3)%8]})"><b>${n}</b><small>${i%3==1?"Battle.net":"Steam"}</small></div>`).join("");
+const tile=(n,i,on)=>`<div class="tile${on?" on":""}" style="--c:${col[i%8]}">${n[0]}<span>${n}</span></div>`;
+const group=(t,a,o)=>`<div><h3>${t}</h3><div class="tiles">${a.map((n,i)=>tile(n,i+o,t=="Закріплені"&&!i)).join("")}</div></div>`;
+document.getElementById("groups").innerHTML=group("Закріплені",["Discord","Opera","Steam","Battle.net"],0)+
+ group("Усі програми",["Edge","Звук","Калькулятор","Командний рядок","Магазин","Налаштування","Ножиці","Провідник","Термінал","Фото","Xbox","Блокнот","Відео","Диспетчер","Музика","Пошта","Файли","Чат","Шрифти","Якір"],4);
+const ids=["hm","sw","st"],btn=[...document.querySelectorAll("nav button")];let cur=0;
+function show(i){cur=(i+3)%3;ids.forEach((id,k)=>{document.getElementById(id).classList.toggle("on",k==cur);btn[k].setAttribute("aria-pressed",k==cur)})}
+btn.forEach((b,i)=>b.onclick=()=>show(i));
+addEventListener("keydown",e=>{if(e.key=="ArrowRight")show(cur+1);if(e.key=="ArrowLeft")show(cur-1)});
+function fit(){const w=document.querySelector(".wrap"),k=Math.min(w.clientWidth/1600,w.clientHeight/900);document.querySelectorAll(".screen").forEach(s=>s.style.scale=k)}
+addEventListener("resize",fit);fit();
+</script>
+</body>
+</html>

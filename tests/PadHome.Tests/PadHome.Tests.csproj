@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\PadHome\PadLogic.cs" />
+    <Compile Include="..\..\src\PadHome\UiLogic.cs" />
+    <Compile Include="..\..\src\PadHome\ThemeLogic.cs" />
+    <Compile Include="..\..\src\PadHome\ExtensionLogic.cs" />
+    <Compile Include="..\..\src\PadHome\Lang.cs" />
+    <Compile Include="..\..\src\PadHome\GameLogic.cs" />
+  </ItemGroup>
+</Project>

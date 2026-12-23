@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Версія Windows у назві дає доступ до Bluetooth. -->
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ApplicationIcon>PadHome.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="PadHome.ico" />
+    <Content Include="..\..\themes\**" LinkBase="themes" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\extensions\**" LinkBase="extensions" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,233 @@
+namespace PadHome;
+
+[Flags]
+public enum PadButtons { None = 0, Up = 1, Down = 2, Left = 4, Right = 8, Cross = 16, Circle = 32, Ps = 64, Square = 128, Triangle = 256, L1 = 512, R1 = 1024, L2 = 2048, R2 = 4096, Create = 8192, Options = 16384 }
+
+/// <summary>Розбирає звіти DualSense. USB і повний звіт Bluetooth мають однакове розташування, зсунуте на байт.</summary>
+public static class DualSenseReport
+{
+    private const int StickLow = 64, StickHigh = 192;
+
+    public static bool TryParse(ReadOnlySpan<byte> r, bool bluetooth, out PadButtons buttons)
+    {
+        buttons = PadButtons.None;
+        if (r.Length < 1) return false;
+        int stick, face, ps;
+        switch (r[0])
+        {
+            case 0x31: stick = 2; face = 9; ps = 11; break;
+            case 0x01 when bluetooth: stick = 1; face = 5; ps = 7; break;   // скорочений звіт
+            case 0x01: stick = 1; face = 8; ps = 10; break;
+            default: return false;
+        }
+        if (r.Length <= ps) return false;
+
+        // Хрестовина: 0 = вгору, далі за годинниковою стрілкою, 8 = не натиснуто.
+        buttons |= (r[face] & 0x0F) switch
+        {
+            0 => PadButtons.Up,
+            1 => PadButtons.Up | PadButtons.Right,
+            2 => PadButtons.Right,
+            3 => PadButtons.Right | PadButtons.Down,
+            4 => PadButtons.Down,
+            5 => PadButtons.Down | PadButtons.Left,
+            6 => PadButtons.Left,
+            7 => PadButtons.Left | PadButtons.Up,
+            _ => PadButtons.None
+        };
+        if ((r[face] & 0x10) != 0) buttons |= PadButtons.Square;
+        if ((r[face] & 0x20) != 0) buttons |= PadButtons.Cross;
+        if ((r[face] & 0x40) != 0) buttons |= PadButtons.Circle;
+        if ((r[face] & 0x80) != 0) buttons |= PadButtons.Triangle;
+        byte shoulder = r[face + 1];
+        if ((shoulder & 0x01) != 0) buttons |= PadButtons.L1;
+        if ((shoulder & 0x02) != 0) buttons |= PadButtons.R1;
+        if ((shoulder & 0x04) != 0) buttons |= PadButtons.L2;
+        if ((shoulder & 0x08) != 0) buttons |= PadButtons.R2;
+        if ((shoulder & 0x10) != 0) buttons |= PadButtons.Create;
+        if ((shoulder & 0x20) != 0) buttons |= PadButtons.Options;
+        if ((r[ps] & 0x01) != 0) buttons |= PadButtons.Ps;
+        if (r[stick] < StickLow) buttons |= PadButtons.Left;
+        if (r[stick] > StickHigh) buttons |= PadButtons.Right;
+        if (r[stick + 1] < StickLow) buttons |= PadButtons.Up;
+        if (r[stick + 1] > StickHigh) buttons |= PadButtons.Down;
+        return true;
+    }
+}
+
+/// <summary>
+/// Перекладає кнопки DualSense на клавіші геймпада Windows (VK_GAMEPAD_*), які розуміють системний перемикач і застосунок Xbox.
+/// Натиснуту клавішу завжди відпускає, навіть якщо вікно тим часом змінилося. Напрямки повторює, поки їх тримають.
+/// </summary>
+public sealed class GamepadKeys
+{
+    private const PadButtons Directions = PadButtons.Up | PadButtons.Down | PadButtons.Left | PadButtons.Right;
+    private static readonly TimeSpan FirstRepeat = TimeSpan.FromMilliseconds(450), NextRepeat = TimeSpan.FromMilliseconds(120);
+    private static readonly (PadButtons Button, ushort Key)[] Map =
+    [
+        (PadButtons.Cross, 0xC3), (PadButtons.Circle, 0xC4), (PadButtons.Square, 0xC5), (PadButtons.Triangle, 0xC6),
+        (PadButtons.R1, 0xC7), (PadButtons.L1, 0xC8), (PadButtons.L2, 0xC9), (PadButtons.R2, 0xCA),
+        (PadButtons.Up, 0xCB), (PadButtons.Down, 0xCC), (PadButtons.Left, 0xCD), (PadButtons.Right, 0xCE),
+        (PadButtons.Options, 0xCF), (PadButtons.Create, 0xD0)
+    ];
+    private PadButtons _previous, _sent;
+    private TimeSpan _repeatAt;
+
+    /// <param name="active">Чи спереду вікно Windows, яке чекає на геймпад Xbox; питаємо, лише коли є що надіслати.</param>
+    public List<(ushort Key, bool Up)> Update(PadButtons now, TimeSpan time, Func<bool> active)
+    {
+        var result = new List<(ushort, bool)>();
+        var pressed = now & ~_previous;
+        var released = _sent & ~now;
+        var held = _sent & now & Directions;
+        bool repeat = held != 0 && time >= _repeatAt;
+        _previous = now;
+        foreach (var (button, key) in Map) if (released.HasFlag(button)) result.Add((key, true));
+        _sent &= now;
+        if ((pressed == 0 && !repeat) || !active()) return result;
+        foreach (var (button, key) in Map)
+        {
+            if (pressed.HasFlag(button)) { result.Add((key, false)); _sent |= button; }
+            else if (repeat && held.HasFlag(button)) result.Add((key, false));
+        }
+        if ((pressed & Directions) != 0) _repeatAt = time + FirstRepeat;
+        else if (repeat) _repeatAt = time + NextRepeat;
+        return result;
+    }
+}
+
+public enum PadEvent { PsShort, PsDouble, PsLong, Up, Down, Left, Right, Accept, Back, Close, PageLeft, PageRight, More }
+
+/// <summary>
+/// Перетворює стан кнопок на події. Довге натискання PS спрацьовує ще до відпускання, як на PS5.
+/// Коротке чекає doublePress: раптом це перше з двох.
+/// </summary>
+public sealed class PadInterpreter(TimeSpan longPress, TimeSpan doublePress)
+{
+    private static readonly (PadButtons Button, PadEvent Event)[] Simple =
+    [
+        (PadButtons.Up, PadEvent.Up), (PadButtons.Down, PadEvent.Down), (PadButtons.Left, PadEvent.Left), (PadButtons.Right, PadEvent.Right),
+        (PadButtons.Cross, PadEvent.Accept), (PadButtons.Circle, PadEvent.Back), (PadButtons.Square, PadEvent.Close), (PadButtons.Triangle, PadEvent.More),
+        (PadButtons.L1, PadEvent.PageLeft), (PadButtons.R1, PadEvent.PageRight)
+    ];
+    private PadButtons _previous;
+    private TimeSpan _psDownAt;
+    private TimeSpan? _shortAt;   // коли відпустили перше коротке натискання
+    private TimeSpan _repeatAt;
+    private const PadButtons Repeating = PadButtons.Up | PadButtons.Down | PadButtons.Left | PadButtons.Right;
+    private bool _handled;        // поточне натискання PS уже дало подію
+
+    public IEnumerable<PadEvent> Update(PadButtons now, TimeSpan time)
+    {
+        var events = new List<PadEvent>();
+        var pressed = now & ~_previous;
+        bool psNow = now.HasFlag(PadButtons.Ps), psBefore = _previous.HasFlag(PadButtons.Ps);
+
+        if (_shortAt is { } at && time - at > doublePress) { _shortAt = null; events.Add(PadEvent.PsShort); }
+        if (psNow && !psBefore)
+        {
+            _psDownAt = time;
+            _handled = _shortAt is not null;
+            if (_handled) { _shortAt = null; events.Add(PadEvent.PsDouble); }
+        }
+        else if (!_handled && (psNow || psBefore) && time - _psDownAt >= longPress) { _handled = true; events.Add(PadEvent.PsLong); }
+        else if (!_handled && !psNow && psBefore) _shortAt = time;
+
+        // Напрямки повторюються, поки їх тримають.
+        bool repeat = (now & _previous & Repeating) != 0 && time >= _repeatAt;
+        foreach (var (button, e) in Simple)
+            if (pressed.HasFlag(button) || (repeat && (now & Repeating).HasFlag(button))) events.Add(e);
+        if ((pressed & Repeating) != 0) _repeatAt = time + TimeSpan.FromMilliseconds(450);
+        else if (repeat) _repeatAt = time + TimeSpan.FromMilliseconds(120);
+        _previous = now;
+        return events;
+    }
+
+    /// <summary>Геймпад від'єднався: натиснуті кнопки вважаємо забутими, а не відпущеними.</summary>
+    public void Reset() { _previous = PadButtons.None; _shortAt = null; _handled = false; }
+}
+
+/// <summary>Куди веде подвійне натискання PS: попереднє вікно, або null, якщо іншого нема.</summary>
+public static class WindowOrder
+{
+    public static T? Previous<T>(IReadOnlyList<T> topToBottom, T foreground) where T : struct
+    {
+        foreach (var w in topToBottom) if (!w.Equals(foreground)) return w;
+        return null;
+    }
+}
+
+/// <summary>Стики від -1 до 1, вниз і вправо додатні.</summary>
+public readonly record struct PadSticks(double LeftY, double RightX, double RightY)
+{
+    /// <summary>Викликати після вдалого DualSenseReport.TryParse: довжину там уже перевірено.</summary>
+    public static PadSticks Parse(ReadOnlySpan<byte> r)
+    {
+        int left = r[0] == 0x31 ? 2 : 1;
+        static double Axis(byte b) => Math.Clamp((b - 128) / 127.0, -1, 1);
+        return new(Axis(r[left + 1]), Axis(r[left + 2]), Axis(r[left + 3]));
+    }
+}
+
+/// <param name="Left">true: натиснути ліву кнопку миші, false: відпустити.</param>
+public readonly record struct CursorStep(int X, int Y, int Wheel, bool? Left, bool Escape, bool Keyboard);
+
+/// <summary>
+/// Миша з геймпада для програм, які геймпада не розуміють: правий стик рухає курсор, лівий гортає, R2 або ✕ натискає,
+/// ○ це Esc, △ екранна клавіатура. Кнопка, натиснута ще в іншому вікні, нічого не робить, а затиснуту завжди відпускаємо.
+/// </summary>
+public sealed class StickCursor(double pixelsPerSecond)
+{
+    private const double DeadZone = 0.12, WheelPerSecond = 1800;   // 120 одиниць це одна поділка коліщатка
+    private const PadButtons Click = PadButtons.R2 | PadButtons.Cross;
+    private PadButtons _previous;
+    private TimeSpan _last;
+    private double _x, _y, _wheel;
+    private bool _down;
+
+    public CursorStep Update(PadButtons buttons, PadSticks sticks, TimeSpan time, bool active)
+    {
+        double dt = Math.Clamp((time - _last).TotalSeconds, 0, 0.05);
+        _last = time;
+        var pressed = buttons & ~_previous;
+        _previous = buttons;
+        bool? left = null;
+        if (_down && (!active || (buttons & Click) == 0)) { _down = false; left = false; }
+        if (!active) { _x = _y = _wheel = 0; return new(0, 0, 0, left, false, false); }
+        if (!_down && (pressed & Click) != 0) { _down = true; left = true; }
+
+        // Чим далі відхилено стик, тим швидше: біля центра курсор точний.
+        double raw = Math.Sqrt(sticks.RightX * sticks.RightX + sticks.RightY * sticks.RightY), length = Math.Min(raw, 1);
+        if (length > DeadZone)
+        {
+            double k = Math.Pow((length - DeadZone) / (1 - DeadZone), 2) / raw * pixelsPerSecond * dt;
+            _x += sticks.RightX * k; _y += sticks.RightY * k;
+        }
+        double scroll = Math.Abs(sticks.LeftY);
+        if (scroll > DeadZone) _wheel -= Math.Sign(sticks.LeftY) * Math.Pow((scroll - DeadZone) / (1 - DeadZone), 2) * WheelPerSecond * dt;
+        int x = (int)_x, y = (int)_y, wheel = (int)(_wheel / 20) * 20;   // дрібніші кроки частина програм ігнорує
+        _x -= x; _y -= y; _wheel -= wheel;
+        return new(x, y, wheel, left, pressed.HasFlag(PadButtons.Circle), pressed.HasFlag(PadButtons.Triangle));
+    }
+}
+
+
+/// <summary>Заряд DualSense: є лише в повних звітів, скорочений звіт Bluetooth його не має.</summary>
+public static class DualSenseBattery
+{
+    public static (int Percent, bool Charging)? Parse(ReadOnlySpan<byte> r, bool bluetooth)
+    {
+        int at = r.Length > 0 ? r[0] switch { 0x31 => 54, 0x01 when !bluetooth => 53, _ => -1 } : -1;
+        if (at < 0 || r.Length <= at) return null;
+        int level = Math.Min((r[at] & 0x0F) * 10 + 5, 100);
+        return (r[at] >> 4) switch { 0 => (level, false), 1 => (level, true), 2 => (100, true), _ => null };   // решта: помилка живлення
+    }
+}
+
+/// <summary>Запит заряду миші ROG і відповідь на нього.</summary>
+public static class RogMouseReport
+{
+    public static readonly byte[] Question = [0x03, 0x12, 0x07];
+    public static (int Percent, bool Charging)? Parse(ReadOnlySpan<byte> r) =>
+        r.Length > 10 && r[..3].SequenceEqual(Question) && r[5] <= 100 ? (r[5], r[10] > 0) : null;
+}

@@ -1,0 +1,9 @@
+{
+  // Єдина вбудована тема: колір і світлий чи темний режим бере з Windows.
+  "name": { "uk": "За замовчуванням", "en": "Default" },
+  "author": "PadHome",
+  "colors": { "tint": 0.1, "outline": "windows", "accent": "windows", "button": "windows", "buttonText": "auto", "lights": ["windows", "#5A6472", "windows"] },
+  "dark": { "background": ["#1D2127", "#101317", "#07080A"], "switcher": ["#343A42", "#191D22", "#090B0D"], "text": "#FFFFFF", "dim": "#B4B8BE", "focus": "#3C434D", "panel": "#1F242B" },
+  "light": { "background": ["#FFFFFF", "#EEF1F5", "#DDE3EA"], "switcher": ["#FFFFFF", "#E9EDF2", "#CFD7E1"], "text": "#15202B", "dim": "#48525E", "focus": "#CDD6E1", "panel": "#F7F9FB" },
+  "layout": { "menu": "top", "sections": ["favorites", "info", "library"], "columns": 8 }
+}

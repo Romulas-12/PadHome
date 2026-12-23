@@ -1,0 +1,32 @@
+﻿# Збирає теку package: PadHome разом з оголошенням застосунку Windows. Нічого не встановлює.
+# Встановлення потребує режиму розробника: Add-AppxPackage -Register package\AppxManifest.xml
+param([string]$Out = (Join-Path (Split-Path $PSScriptRoot) 'package'))
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+if (Test-Path -LiteralPath $Out) {
+    # Стираємо лише власну попередню збірку.
+    if (-not (Test-Path -LiteralPath (Join-Path $Out 'PadHome.exe'))) { throw "$Out не схожа на збірку PadHome" }
+    Remove-Item -LiteralPath $Out -Recurse
+}
+New-Item -ItemType Directory -Path $Out | Out-Null
+Copy-Item (Join-Path $PSScriptRoot 'AppxManifest.xml'), (Join-Path $PSScriptRoot 'CustomCapability.SCCD') $Out
+Copy-Item (Join-Path $PSScriptRoot 'Assets'), (Join-Path $PSScriptRoot 'Public') $Out -Recurse
+
+# resources.pri каже Windows, яка іконка для якого розміру. Інструмент Microsoft беремо з NuGet.
+dotnet restore (Join-Path $root 'tools\IconMaker') --nologo -v quiet
+$packages = (dotnet nuget locals global-packages --list) -replace '^[^:]+:\s*', ''
+$makepri = Get-ChildItem (Join-Path $packages 'microsoft.windows.sdk.buildtools') -Recurse -Filter makepri.exe | Where-Object FullName -like '*\x64\*' | Select-Object -Last 1
+if (-not $makepri) { throw 'Не знайдено makepri.exe' }
+$config = Join-Path ([IO.Path]::GetTempPath()) 'padhome-priconfig.xml'
+& $makepri.FullName createconfig /cf $config /dq en-US /o | Out-Null
+# Усі розміри лишаємо в одному файлі, а не в окремих пакетах.
+$xml = [xml](Get-Content -LiteralPath $config -Raw)
+foreach ($node in @($xml.SelectNodes('//packaging'))) { [void]$node.ParentNode.RemoveChild($node) }
+$xml.Save($config)
+& $makepri.FullName new /pr $Out /cf $config /mn (Join-Path $Out 'AppxManifest.xml') /of (Join-Path $Out 'resources.pri') /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'makepri не вдався' }
+Remove-Item -LiteralPath $config
+
+dotnet publish (Join-Path $root 'src\PadHome') -c Release -o $Out --nologo -v quiet
+if ($LASTEXITCODE -ne 0) { throw 'Збірка не вдалася' }
+Write-Output "Готово: $Out"

@@ -1,0 +1,559 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using static PadHome.Lang;
+using static PadHome.Paint;
+
+namespace PadHome;
+
+internal enum PageId { Home, Apps, Settings }
+
+/// <summary>
+/// Головне вікно: угорі вкладки, магазини й налаштування, під ними один з екранів. На відміну від перемикача це звичайне вікно, тому гра відкривається над ним.
+/// </summary>
+internal sealed class Home
+{
+    /// <param name="Page">Екран, який відкриває пункт; null, якщо пункт запускає щось іззовні.</param>
+    /// <param name="Tab">Вкладка ліворуч; решта пунктів значками праворуч.</param>
+    private sealed record MenuItem(string Glyph, Func<string> Name, PageId? Page, bool Tab = false, Action? Run = null, ImageSource? Icon = null);
+
+    private readonly Window _window;
+    private readonly Surface _surface;
+    private readonly double _w, _h, _k;   // _k: одиниць екрана в одиниці макета 1600x900
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Dictionary<PageId, Page> _pages;
+    private readonly HomePage _home;
+    private readonly AppsPage _apps;
+    private readonly SettingsPage _settings;
+    private MenuItem[] _menu = [];
+    private readonly Action _restyle;
+    private Brush _backdrop = null!, _sideShade = null!, _floorShade = null!, _topShade = null!;
+    private Brush[] _lights = [];
+
+    private PageId _page = PageId.Home, _from = PageId.Home;
+    private double _turn = 1;                 // перехід між екранами, від 0 до 1
+    private bool _inMenu;
+    private int _item, _hover = -1;   // _hover: пункт під мишею
+    private double _drift;               // час рухомого тла: стоїть, поки вікно не активне
+    private TimeSpan _drawn;
+    private readonly Glide _menuGlide = new();
+    private Game? _art, _oldArt;
+    private double _artShown = 1;
+
+    private bool _loading, _animating;
+    private TimeSpan _last;
+    private string? _message;
+    private double _messageShown;
+    private string _messageText = "";
+    private TimeSpan _messageUntil;
+    private string? _starting;
+
+    public IntPtr Handle { get; }
+    public bool InFront => _window.IsVisible && Native.GetForegroundWindow() == Handle;
+    private Page Current => _pages[_page];
+
+    public Home(Action restyle)
+    {
+        _w = SystemParameters.PrimaryScreenWidth; _h = SystemParameters.PrimaryScreenHeight;
+        _k = Math.Min(_w / 1600, _h / 900);
+        _restyle = restyle;
+        _home = new HomePage(_w, _h, _k, Play, ToggleFavorite);
+        _apps = new AppsPage(_w, _h, _k, Launch, Animate);
+        _settings = new SettingsPage(_w, _h, _k, Restyle, Animate, _home.Count);
+        _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings };
+
+        BuildMenu();
+
+        _surface = new Surface(Draw);
+        _window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = Brushes.Black,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = _w, Height = _h, Content = _surface
+        };
+        Handle = new WindowInteropHelper(_window).EnsureHandle();
+        ApplyStyle();
+        _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(false); Do(value); } };
+        Input.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
+        _window.MouseMove += (_, e) => { int over = Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(e.GetPosition(_surface))); if (over != _hover) { _hover = over; _surface.InvalidateVisual(); } };
+        _window.MouseLeftButtonUp += (_, e) => Click(e.GetPosition(_surface));
+        // Права й бокова кнопки миші: на крок назад.
+        _window.MouseDown += (_, e) => { if (e.ChangedButton is System.Windows.Input.MouseButton.Right or System.Windows.Input.MouseButton.XButton1) { e.Handled = true; Input.Use(false); Do(PadEvent.Back); } };
+        _window.MouseWheel += (_, e) => Do(e.Delta > 0 ? PadEvent.Up : PadEvent.Down);
+        _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
+        _window.Activated += (_, _) => { if (!_covering) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        CompositionTarget.Rendering += OnFrame;
+        var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        tick.Tick += (_, _) =>
+        {
+            if (!_window.IsVisible) return;
+            if (_message is not null && _clock.Elapsed > _messageUntil) { _message = null; Animate(); }
+            if (InFront) Batteries.Refresh();
+            _surface.InvalidateVisual();
+        };
+        tick.Start();
+        WindowsColors.Changed += () => _window.Dispatcher.BeginInvoke(() => { Restyle(); Animate(); });
+        Batteries.Changed += () => _window.Dispatcher.BeginInvoke(() => { _surface.InvalidateVisual(); Animate(); });
+        Load();
+    }
+
+    private void BuildMenu()
+    {
+        var menu = new List<MenuItem>
+        {
+            new(PadIcon, () => T("Ігри", "Games"), PageId.Home, true),
+            new(StartIcon, () => T("Пуск", "Start"), PageId.Apps, true)
+        };
+        // Значки беремо із самих програм; магазину, якого не встановлено або вимкнено, тут нема.
+        foreach (var store in Stores.Active)
+            menu.Add(new("\uE719", () => store.MenuName, null, false, () => { Say($"{T("Відкриваю", "Opening")}: {store.Name}", 30); store.Open(); }, Apps.FileIcon(store.Client!)));
+        menu.Add(new("\uE713", () => T("Налаштування", "Settings"), PageId.Settings));
+        _menu = [.. menu];
+        _item = Math.Clamp(_item, 0, _menu.Length - 1);
+    }
+
+    private void ApplyStyle()
+    {
+        _home.Arrange();
+        _backdrop = Backdrop(_w, _h, Themes.Current.Background, 0.6);
+        int dark = Themes.Current.Background[2];
+        // На світлому тлі темний текст потребує щільнішої підкладки, ніж білий на темному.
+        bool light = (dark >> 16 & 255) + (dark >> 8 & 255) + (dark & 255) > 384;
+        _sideShade = light ? Shade(dark, 0.05, 0.75, 0xF4, ShadeFrom.Left) : Shade(dark, 0.3, 1, 0xD0, ShadeFrom.Left);
+        _floorShade = Shade(dark, 0, 0.72, 0xF6);
+        _topShade = Shade(dark, 0, 1, 0xB8, ShadeFrom.Top);
+        _lights = [.. Themes.Current.Lights.Select(Halo)];
+        _window.Title = T("Головний екран", "Home screen");   // цю назву видно в перемикачі
+    }
+
+    private void Restyle() { Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); _restyle(); }
+
+    public void Show()
+    {
+        _window.Show();
+        if (Native.GetForegroundWindow() != Handle) Native.BringToFront(Handle);
+        Animate();
+    }
+
+    public void ShowPage(PageId page) { Go(page); Show(); }
+
+    public void Hide() { Uncover(IntPtr.Zero); _window.Hide(); }
+
+    private void Go(PageId page)
+    {
+        _inMenu = false;
+        if (page != _page)
+        {
+            Current.Exit();
+            _from = _page;
+            _page = page;
+            _turn = 0;
+            Current.Enter();
+        }
+        Animate();
+    }
+
+    // ---------- ігри ----------
+
+    /// <summary>Читає бібліотеки у фоні: на це йде читання файлів і картинок.</summary>
+    private void Load()
+    {
+        if (_loading) return;
+        _loading = true;
+        var thread = new Thread(() =>
+        {
+            List<Game>? games = null;
+            try { games = Games.Installed(); }
+            catch (Exception ex) { Log.Write($"Бібліотеки ігор: {ex}"); }
+            var first = games;
+            _window.Dispatcher.BeginInvoke(() => Ready(first));
+            // Екран уже показано; картинки, яких бракує, з'являться згодом.
+            if (games is null || !Artwork.Fetch(games.Select(g => g.Id))) return;
+            try { games = Games.Installed(); }
+            catch (Exception ex) { Log.Write($"Бібліотеки ігор: {ex}"); return; }
+            _window.Dispatcher.BeginInvoke(() => Ready(games));
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    private List<Game> _games = [];
+
+    private void Ready(List<Game>? games)
+    {
+        _loading = false;
+        if (games is null) return;
+        _games = games;
+        foreach (var g in games) g.Favorite = Settings.Current.Favorites.Contains(g.Id);
+        _home.Fill(games);
+        Animate();
+    }
+
+    private void ToggleFavorite(Game game)
+    {
+        var favorites = Settings.Current.Favorites;
+        if (!favorites.Remove(game.Id)) favorites.Add(game.Id);
+        Settings.Current.Save();
+        Ready(_games);
+    }
+
+    private void Play(Game game)
+    {
+        if (_message is not null && _starting == game.Id) return;   // друге натискання, поки гра ще відкривається
+        _starting = game.Id;
+        try
+        {
+            Games.Start(game);
+            if (game.Client is { } window) Cover(game.Name, window);
+            Say($"{T("Запускаю", "Starting")}: {game.Name}", 90);
+            Ready([.. _games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.FileNotFoundException)
+        {
+            _starting = null;
+            Log.Write($"{game.Name} не запустилась: {ex.Message}");
+            Say($"{game.Name}: {T("не вдалося запустити", "could not start")}", 5);
+        }
+    }
+
+    private void Launch(AppInfo app)
+    {
+        Log.Write($"Пуск: {app.Name}");
+        try { Apps.Launch(app); Say($"{T("Відкриваю", "Opening")}: {app.Name}", 8); }
+        catch (Exception ex) { Log.Write($"{app.Name} не запустився: {ex.Message}"); Say($"{app.Name}: {T("не вдалося запустити", "could not start")}", 5); }
+    }
+
+    // ---------- запуск через клієнт магазину ----------
+
+    /// <summary>Головний екран зараз поверх усіх вікон, хоча активним може бути інше.</summary>
+    public bool Covering => _covering;
+    private volatile bool _covering;
+
+    /// <summary>
+    /// Клієнт магазину, запускаючи гру, показує своє вікно. Доки не з'явиться вікно гри, лишаємось поверх нього.
+    /// Якщо клієнт просить увійти або гра так і не стартувала, показуємо клієнт.
+    /// </summary>
+    private async void Cover(string name, ClientWindow store)
+    {
+        _covering = true;
+        Native.SetTopmost(Handle, true);
+        var began = _clock.Elapsed;
+        TimeSpan? clientSeen = null, askedAt = null;
+        bool repeated = false;
+        while (_covering && _clock.Elapsed - began < TimeSpan.FromSeconds(150))
+        {
+            await Task.Delay(100);
+            if (!_covering) return;
+            var windows = Native.AppWindows().Where(w => w.Handle != Handle).Select(w => (w.Handle, w.Title, Path: Native.ProcessPath(w.Process))).ToList();
+            var play = windows.FirstOrDefault(w => w.Path?.StartsWith(store.Folder, StringComparison.OrdinalIgnoreCase) == true);
+            if (play.Handle != IntPtr.Zero) { Uncover(play.Handle); return; }
+            var client = windows.Where(w => store.Owns(w.Path)).ToList();
+            var asks = client.FirstOrDefault(w => w.Title != store.Title);   // вікно входу має іншу назву
+            if (asks.Handle != IntPtr.Zero)
+            {
+                // Запам'ятаний вхід минає сам за кілька секунд; вікно, що лишилося, чекає на користувача.
+                askedAt ??= _clock.Elapsed;
+                if (_clock.Elapsed - askedAt > TimeSpan.FromSeconds(12)) { Uncover(asks.Handle); return; }
+                continue;
+            }
+            askedAt = null;
+            if (client.Count == 0) continue;
+            clientSeen ??= _clock.Elapsed;
+            if (!repeated && _clock.Elapsed - clientSeen > TimeSpan.FromSeconds(5) && !Running(store))
+            {
+                repeated = true;
+                clientSeen = _clock.Elapsed;
+                Log.Write($"{name}: повторюю запуск");
+                try { store.Again(); } catch (System.ComponentModel.Win32Exception ex) { Log.Write(ex.Message); }
+            }
+            if (_clock.Elapsed - clientSeen > TimeSpan.FromSeconds(25) && !Running(store)) { Log.Write($"{name}: магазин не запустив гру"); Uncover(client[0].Handle); return; }
+        }
+        if (_covering) Uncover(IntPtr.Zero);
+    }
+
+    private static bool Running(ClientWindow store)
+    {
+        if (store.Exe is null) return false;
+        var found = Process.GetProcessesByName(System.IO.Path.GetFileNameWithoutExtension(store.Exe));
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
+    }
+
+    /// <param name="window">Кому поступитися місцем; нуль: лишитися спереду, але вже звичайним вікном.</param>
+    public void Uncover(IntPtr window)
+    {
+        if (!_covering) return;
+        _covering = false;
+        _message = null;
+        if (window == IntPtr.Zero) { Native.SetTopmost(Handle, false); Native.BringToFront(Handle); return; }
+        Native.PlaceBelow(Handle, window);
+        Native.BringToFront(window);
+    }
+
+    private void Say(string text, int seconds) { _message = _messageText = text; _messageUntil = _clock.Elapsed + TimeSpan.FromSeconds(seconds); Animate(); }
+
+    // ---------- керування ----------
+
+    public void Do(PadEvent e)
+    {
+        if (e is PadEvent.PageLeft or PadEvent.PageRight) Go(e == PadEvent.PageLeft ? PageId.Home : PageId.Apps);
+        else if (_inMenu) DoMenu(e);
+        else
+        {
+            switch (Current.Do(e))
+            {
+                case Leave.Menu: _inMenu = true; _item = Math.Max(Array.FindIndex(_menu, m => m.Page == _page), 0); break;
+                case Leave.Back when _page != PageId.Home: Go(PageId.Home); break;
+            }
+        }
+        Animate();
+    }
+
+    private void DoMenu(PadEvent e)
+    {
+        switch (e)
+        {
+            case PadEvent.Left when !Side: case PadEvent.Up when Side: _item = Math.Max(_item - 1, 0); break;
+            case PadEvent.Right when !Side: case PadEvent.Down when Side: _item = Math.Min(_item + 1, _menu.Length - 1); break;
+            case PadEvent.Down or PadEvent.Right or PadEvent.Back: _inMenu = false; break;   // назад до екрана: жоден пункт не лишається вибраним
+            case PadEvent.Accept: Open(_menu[_item]); break;
+        }
+    }
+
+    private void Open(MenuItem item)
+    {
+        _inMenu = false;
+        if (item.Page is { } page) Go(page);
+        else if (_message is null) item.Run!();
+    }
+
+    private void Click(Point p)
+    {
+        Input.Use(false);
+        for (int i = 0; i < _menu.Length; i++) if (MenuBox(i).Contains(p)) { Open(_menu[i]); Animate(); return; }
+        if (Side ? p.X < 86 * _k : p.Y < 96 * _k) return;
+        _inMenu = false;
+        if (Current.Click(p) == Leave.Back) Go(PageId.Home);
+        Animate();
+    }
+
+    // ---------- рух ----------
+
+    private void Animate() { if (!_animating) { _last = _clock.Elapsed; _animating = true; } _surface?.InvalidateVisual(); }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        if (!_window.IsVisible) return;
+        // Тло рухається, лише коли на нього дивляться, і не частіше ніж 30 разів на секунду: у грі воно не забирає нічого.
+        bool drift = Themes.Current.Moves && _window.IsActive;
+        if (!_animating && (!drift || _clock.Elapsed - _drawn < TimeSpan.FromMilliseconds(32))) return;
+        if (!_animating) _last = _drawn;
+        _drawn = _clock.Elapsed;
+        double dt = Math.Min((_clock.Elapsed - _last).TotalSeconds, 0.05) * Themes.Current.Speed;
+        _last = _clock.Elapsed;
+        if (drift) _drift += dt;
+        foreach (var (id, page) in _pages) page.Focused = id == _page && !_inMenu;
+        bool moving = Current.Step(dt);
+        if (_turn < 1) { _pages[_from].Step(dt); _turn = Math.Min(_turn + dt / 0.32, 1); moving = true; }
+
+        moving |= _menuGlide.Step(MenuBox(_item), _inMenu, dt);
+
+        var art = Current.Backdrop ?? _art;   // «Пуск» лишає тінь останньої гри
+        if (art?.Id != _art?.Id) { _oldArt = _art; _art = art; _artShown = 0; }
+        else _art = art;   // та сама гра, але картинки могли довантажитися
+        moving |= Ease.To(ref _artShown, 1, dt, 6);
+
+        moving |= Ease.To(ref _messageShown, _message is null ? 0 : 1, dt, 14);
+        _animating = moving || _message is not null;   // поки щось запускається, крутиться кільце
+        _surface.InvalidateVisual();
+    }
+
+    // ---------- малювання ----------
+
+    private Rect Place(double x, double y, double w, double h) => new(x * _k, y * _k, w * _k, h * _k);
+    private static bool Side => Themes.Current.SideMenu;
+
+    private const double TabIcon = 40;
+    /// <summary>За найширшими цифрами, щоб значки не рухалися щохвилини.</summary>
+    private double ClockWidth => _clockWidth > 0 ? _clockWidth : _clockWidth = Layout("00:00", 38 * _k, Fore, Font, 0, 1).Width / _k;
+    private double _clockWidth, _batteriesLeft;
+
+    private Rect MenuBox(int i)
+    {
+        if (Side) return Place(12, 100 + i * 72, 62, 58);
+        if (_menu[i].Tab)
+        {
+            double x = 82 * _k;
+            for (int j = 0; j < i; j++) x += Layout(_menu[j].Name(), 29 * _k, Fore, Font, 0, 1).Width + (52 + TabIcon) * _k;
+            return new Rect(x, 26 * _k, Layout(_menu[i].Name(), 29 * _k, Fore, Font, 0, 1).Width + (36 + TabIcon) * _k, 54 * _k);
+        }
+        double end = _w / _k - 42 - ClockWidth - 14;   // одразу ліворуч від годинника
+        return Place(end - 54 - (_menu.Length - 1 - i) * 66, 26, 54, 54);
+    }
+
+    private void Draw(DrawingContext dc)
+    {
+        dc.DrawRectangle(_backdrop, null, new Rect(0, 0, _w, _h));
+        DrawArt(dc);
+
+        if (_turn < 1 && Themes.Current.Transition != "none")
+        {
+            bool slide = Themes.Current.Transition == "slide";
+            // Старий екран гасне швидше, ніж з'являється новий, щоб вони не змішувалися.
+            double gone = Math.Clamp(_turn * 2.2, 0, 1), t = 1 - Math.Pow(1 - _turn, 3);
+            int way = _page > _from ? 1 : -1;
+            DrawPage(dc, _pages[_from], 1 - gone, slide ? -way * gone * 30 * _k : 0);
+            DrawPage(dc, Current, t, slide ? way * (1 - t) * 70 * _k : 0);
+        }
+        else Current.Draw(dc);
+
+        _batteriesLeft = DrawBatteries(dc, _w - 44 * _k, 80 * _k, 14 * _k);
+        DrawMenu(dc);
+        Write(dc, DateTime.Now.ToString("HH:mm"), _w - 42 * _k, 26 * _k, 38 * _k, Fore, Font, right: true);
+        Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Current.Hints);
+        if (_messageShown > 0.01) DrawMessage(dc);
+    }
+
+    private static void DrawPage(DrawingContext dc, Page page, double opacity, double shift)
+    {
+        if (opacity <= 0) return;
+        dc.PushOpacity(opacity);
+        dc.PushTransform(new TranslateTransform(0, shift));
+        page.Draw(dc);
+        dc.Pop(); dc.Pop();
+    }
+
+    /// <summary>Картина вибраної гри, що повільно пливе; коли вона нечітка або її нема, видно рухомі кольорові плями.</summary>
+    private void DrawArt(DrawingContext dc)
+    {
+        double clarity = _turn < 1 ? _pages[_from].Clarity * (1 - _turn) + Current.Clarity * _turn : Current.Clarity;
+        void One(Game? game, double opacity)
+        {
+            if (game?.Hero is null || opacity <= 0.01 || !Themes.Current.GameArt) return;
+            dc.PushOpacity(opacity);
+            if (clarity < 0.99 && game.Soft is { } soft) { dc.PushOpacity(0.5 * (1 - clarity)); Fit(dc, soft, new Rect(0, 0, _w, _h)); dc.Pop(); }
+            if (clarity > 0.01)
+            {
+                // Різні періоди наближення й зсуву, щоб рух не здавався повторюваним.
+                double zoom = 1.07 + 0.05 * Math.Sin(_drift / 11), dx = Math.Sin(_drift / 17) * 0.025 * _w, dy = Math.Cos(_drift / 13) * 0.02 * _h;
+                dc.PushOpacity(clarity);
+                dc.PushTransform(new MatrixTransform(zoom, 0, 0, zoom, _w / 2 * (1 - zoom) + dx, _h * 0.4 * (1 - zoom) + dy));
+                Fit(dc, game.Hero, new Rect(0, 0, _w, _h * 0.92));
+                dc.Pop(); dc.Pop();
+            }
+            dc.Pop();
+        }
+        for (int i = 0; i < _lights.Length; i++)
+        {
+            double r = _h * (0.75 + 0.1 * i), x = _w * (0.5 + 0.42 * Math.Sin(_drift / (9 + i * 4) + i * 2.1)), y = _h * (0.45 + 0.4 * Math.Cos(_drift / (12 + i * 3) + i * 1.3));
+            dc.DrawEllipse(_lights[i], null, new Point(x, y), r, r);
+        }
+        if (Themes.Image is { } own)
+        {
+            Fit(dc, own, new Rect(0, 0, _w, _h));
+            dc.PushOpacity(Themes.Current.ImageShade);
+            dc.DrawRectangle(_backdrop, null, new Rect(0, 0, _w, _h));
+            dc.Pop();
+        }
+        if (_artShown < 1) One(_oldArt, 1 - _artShown);
+        One(_art, _artShown);
+        if (clarity > 0.01)
+        {
+            dc.PushOpacity(clarity);
+            dc.DrawRectangle(_sideShade, null, new Rect(0, 0, _w * 0.62, _h));
+            dc.DrawRectangle(_floorShade, null, new Rect(0, _h * 0.42, _w, _h * 0.58));
+            dc.Pop();
+        }
+        dc.DrawRectangle(_topShade, null, new Rect(0, 0, _w, _h * 0.2));
+    }
+
+    private static Brush Halo(int color)
+    {
+        var c = Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+        return Frozen(new RadialGradientBrush(Color.FromArgb(0x34, c.R, c.G, c.B), Color.FromArgb(0, c.R, c.G, c.B)));
+    }
+
+    private static void Fit(DrawingContext dc, ImageSource image, Rect box)
+    {
+        double s = Math.Max(box.Width / image.Width, box.Height / image.Height), w = image.Width * s, h = image.Height * s;
+        dc.DrawImage(image, new Rect(box.X + (box.Width - w) / 2, box.Y + (box.Height - h) / 2, w, h));
+    }
+
+    private void DrawMenu(DrawingContext dc)
+    {
+        if (Side) { DrawSideMenu(dc); return; }
+        // Рамка є, лише коли вибір справді тут; поточну вкладку видно з самого напису.
+        if (_menuGlide.Shown > 0.01)
+        {
+            dc.PushOpacity(_menuGlide.Shown);
+            dc.DrawRoundedRectangle(Focus, new Pen(Line, 2 * _k), _menuGlide.Box, 27 * _k, 27 * _k);
+            dc.Pop();
+        }
+        for (int i = 0; i < _menu.Length; i++)
+        {
+            var b = MenuBox(i);
+            var item = _menu[i];
+            bool here = item.Page == _page, on = _inMenu && i == _item;
+            if (item.Tab)
+            {
+                Icon(dc, item.Glyph, b.X + 31 * _k, b.Y + 14 * _k, 27 * _k, here || on || i == _hover ? Fore : Dim);
+                if (here) dc.DrawRoundedRectangle(Accent, null, new Rect(b.X + 18 * _k, b.Bottom - 2 * _k, b.Width - 36 * _k, 3 * _k), 1.5 * _k, 1.5 * _k);
+                Write(dc, item.Name(), b.X + (18 + TabIcon) * _k, b.Y + 7 * _k, 29 * _k, here || on || i == _hover ? Fore : Dim, here ? Font : Light);
+            }
+            else if (item.Icon is { } icon) dc.DrawImage(icon, new Rect(b.X + 12 * _k, b.Y + 12 * _k, 30 * _k, 30 * _k));
+            else Icon(dc, item.Glyph, b.X + b.Width / 2, b.Y + 13 * _k, 27 * _k, here || on ? Fore : Dim);
+            if ((on || i == _hover) && !item.Tab)
+            {
+                // Під годинником стоїть заряд: підпис відступає від нього ліворуч.
+                var name = Layout(item.Name(), 15 * _k, Fore, Font, 0, 1);
+                dc.DrawText(name, new Point(Math.Min(b.X + (b.Width - name.Width) / 2, _batteriesLeft - 16 * _k - name.Width), b.Bottom + 6 * _k));
+            }
+        }
+    }
+
+    private void DrawSideMenu(DrawingContext dc)
+    {
+        dc.DrawRectangle(PanelGlass, null, new Rect(0, 0, 86 * _k, _h));
+        if (_menuGlide.Shown > 0.01)
+        {
+            dc.PushOpacity(_menuGlide.Shown);
+            dc.DrawRoundedRectangle(Focus, new Pen(Line, 2 * _k), _menuGlide.Box, 12 * _k, 12 * _k);
+            dc.Pop();
+        }
+        for (int i = 0; i < _menu.Length; i++)
+        {
+            var b = MenuBox(i);
+            var item = _menu[i];
+            bool here = item.Page == _page, on = _inMenu && i == _item;
+            if (here) dc.DrawRoundedRectangle(Accent, null, new Rect(4 * _k, b.Y + 15 * _k, 4 * _k, b.Height - 30 * _k), 2 * _k, 2 * _k);
+            if (item.Icon is { } icon) dc.DrawImage(icon, new Rect(b.X + 15 * _k, b.Y + 13 * _k, 32 * _k, 32 * _k));
+            else Icon(dc, item.Glyph, b.X + b.Width / 2, b.Y + 14 * _k, 28 * _k, here || on ? Fore : Dim);
+            if (!on && i != _hover) continue;
+            var name = Layout(item.Name(), 18 * _k, Fore, Font, 0, 1);
+            var pill = new Rect(b.Right + 20 * _k, b.Y + 9 * _k, name.Width + 32 * _k, 40 * _k);
+            dc.DrawRoundedRectangle(Focus, null, pill, 10 * _k, 10 * _k);
+            dc.DrawText(name, new Point(pill.X + 16 * _k, pill.Y + (pill.Height - name.Height) / 2));
+        }
+    }
+
+    private void DrawMessage(DrawingContext dc)
+    {
+        var text = Layout(_messageText, 22 * _k, Fore, Font, _w * 0.6, 1);
+        double ring = 26 * _k;
+        var pill = new Rect((_w - text.Width - ring) / 2 - 40 * _k, _h - 150 * _k + (1 - _messageShown) * 40 * _k, text.Width + ring + 82 * _k, 62 * _k);
+        dc.PushOpacity(_messageShown);
+        dc.DrawRoundedRectangle(PanelFill, new Pen(Focus, 1.5 * _k), pill, 31 * _k, 31 * _k);
+        var center = new Point(pill.X + 32 * _k + ring / 2, pill.Y + pill.Height / 2);
+        double angle = _clock.Elapsed.TotalSeconds * 5;
+        var arc = new StreamGeometry();
+        using (var c = arc.Open())
+        {
+            c.BeginFigure(new Point(center.X + Math.Cos(angle) * ring / 2, center.Y + Math.Sin(angle) * ring / 2), false, false);
+            c.ArcTo(new Point(center.X + Math.Cos(angle + 4.4) * ring / 2, center.Y + Math.Sin(angle + 4.4) * ring / 2), new Size(ring / 2, ring / 2), 0, true, SweepDirection.Clockwise, true, false);
+        }
+        dc.DrawGeometry(null, new Pen(Fore, 3 * _k) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, arc);
+        dc.DrawText(text, new Point(pill.X + 32 * _k + ring + 16 * _k, pill.Y + (pill.Height - text.Height) / 2));
+        dc.Pop();
+    }
+
+}

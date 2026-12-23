@@ -1,0 +1,76 @@
+# PadHome
+
+[Українською](README.uk.md)
+
+A home screen, window switcher and Start for Windows 11 that you drive with a DualSense controller, so a PC under the TV feels like a console.
+
+**Status: early.** The home screen, the switcher and Start work. An installer is not written yet. The interface is in English and Ukrainian.
+
+## What it does
+
+- **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game.
+- **Switcher:** a large live preview of the current window, its neighbours at the sides, volume, clock, and buttons for Start, the desktop and power.
+- **Stores:** the Steam store opens in Big Picture. Battle.net has no controller support, so there the right stick moves the cursor, R2 clicks, the left stick scrolls, △ opens the touch keyboard and ○ is Esc. Signing in and buying always happen in the stores themselves.
+- **Start:** tiles for the installed apps, with your pinned ones first.
+- **Themes:** the default one follows the colour and the light or dark mode of Windows, at once when you change them. You can add your own or someone else's: colours, layout, background and animation in one small file. See [themes](themes/README.md).
+- **Settings:** sound, themes with previews, stores, extensions, language.
+- **Mouse and keyboard** work everywhere too. Button hints show DualSense buttons while you use the controller and keys otherwise.
+- **Bluetooth:** add and remove devices from Settings. PadHome uses the Windows device list, so they also appear in Windows Settings.
+- **Stick cursor** in browsers, Discord and Telegram; press △ on a tile in Start to add or remove any app.
+- **Low battery notice** over the game at 15%.
+- **Extensions:** small folders like themes that you can add. For now they can only add apps to the stick cursor. See [extensions](extensions/README.md).
+- **Battery levels** by the clock: DualSense, ROG mice on an Omni receiver, and Bluetooth devices whose level Windows knows. Over Bluetooth, DualSense reports its level only after Steam or a game has switched it to full reports.
+- **Works beside Explorer.** PadHome does not replace the Windows shell. It changes the volume, the sound output and Bluetooth devices only when you ask it to.
+
+## Controls
+
+| Controller | Keyboard | Action |
+|---|---|---|
+| PS | Ctrl+Alt+Home, Ctrl+Alt+M | open or close the switcher |
+| PS twice | | previous window |
+| PS held | | home screen |
+| D-pad, left stick | arrows | move |
+| ✕ | Enter | select |
+| ○ | Esc | back |
+| □ | Delete | close the window (press twice); on the Games screen add to or remove from favourites; in Start pin or unpin |
+| L1, R1 | Page Up, Page Down | switch between Games and Start |
+
+In the Windows full screen experience (Xbox mode) the PS button opens the Windows switcher, and PadHome translates DualSense for it.
+
+## Requirements
+
+- Windows 11, x64
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build, or the .NET 10 Desktop Runtime to run
+- DualSense or DualSense Edge, over USB or Bluetooth. Other controllers are not supported yet; the keyboard always works.
+
+Steam may open Big Picture on the PS button as well. To stop it, turn off the Guide button option in Steam's controller settings.
+
+## Build and run
+
+```
+dotnet build PadHome.slnx -c Release
+dotnet run --project tests/PadHome.Tests
+dotnet run --project src/PadHome
+```
+
+PadHome opens the home screen. `--background` only waits for the PS button; `--open` and `--open-start` open the switcher or Start. To quit, open the switcher and choose Quit PadHome in the power menu.
+
+Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. PadHome goes online for one thing only: it downloads artwork for known Battle.net games, once, from Blizzard's image server. To turn that off, start it with `--no-downloads`.
+
+## Game libraries
+
+Each store is a module. Settings → Stores shows the connected ones and lets you remove a module or connect it again. To add one, implement [IStore](src/PadHome/Stores/IStore.cs) and list it in `Stores.All`.
+
+- **Steam:** installed games, covers and play time are read from Steam's own files.
+- **Battle.net:** installed games come from the Battle.net agent's list. Launch codes are not documented by Blizzard, so a game without a known code opens on its page in Battle.net, where you press Play.
+- **Your own artwork:** put `cover.png`, `hero.png` or `logo.png` (or `.jpg` for the first two) into `%LOCALAPPDATA%\PadHome\art\<game>`, for example `art\battlenet-wowf` or `art\steam-3407390`. It replaces the default picture. The log shows the id of each game you start.
+
+## Windows home app (experimental)
+
+`packaging\build-package.ps1` builds a `package` folder that Windows can offer as the home app of its full screen experience (Xbox mode), so that PadHome opens at sign-in instead of the desktop. Registering it needs Developer Mode: `Add-AppxPackage -Register package\AppxManifest.xml`. Choosing a home app and starting it at sign-in is only available on devices Windows treats as gaming handhelds.
+
+The icon is drawn by `dotnet run --project tools/IconMaker`.
+
+## License
+
+Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). PadHome is not affiliated with Microsoft, Sony, Valve or Blizzard; product names belong to their owners.
