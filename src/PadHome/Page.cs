@@ -26,6 +26,8 @@ internal abstract class Page(double width, double height, double k)
 
     /// <summary>Чи вибір зараз на цьому екрані, а не в меню.</summary>
     public bool Focused { get; set; }
+    /// <summary>Id кнопки під мишею.</summary>
+    public object? Hovered { get; set; }
     public abstract (string Button, string Text)[] Hints { get; }
     public virtual Game? Backdrop => null;
     /// <summary>Наскільки чітка картина гри в тлі: 1 чітка, 0 лише кольорова тінь.</summary>

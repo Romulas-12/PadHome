@@ -37,7 +37,8 @@ internal sealed class SteamStore : IStore
             {
                 LastPlayed = last > 0 ? DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime : null,
                 Total = TimeSpan.FromMinutes(stats[app.Id, "Playtime"].Number),
-                Cover = cover, Hero = PadHome.Games.Art(cache, 1920, "library_hero.jpg", "library_header.jpg", "header.jpg"), Logo = PadHome.Games.Art(cache, 640, "logo.png")
+                Cover = cover, Hero = PadHome.Games.Art(cache, 1920, "library_hero.jpg", "library_header.jpg", "header.jpg"), Logo = PadHome.Games.Art(cache, 640, "logo.png"),
+                Page = () => Show($"steam://store/{app.Id}")
             });
         }
         return result;
@@ -68,7 +69,9 @@ internal sealed class SteamStore : IStore
     }
 
     /// <summary>Магазин Steam у Big Picture: ним керує сам Steam.</summary>
-    public async void Open()
+    public void Open() => Show("steam://store");
+
+    private static async void Show(string address)
     {
         try
         {
@@ -79,7 +82,7 @@ internal sealed class SteamStore : IStore
                 await Task.Delay(250);
                 if (!Native.AppWindows().Any(w => w.Title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase))) continue;
                 await Task.Delay(1500);
-                PadHome.Games.Open("steam://store");
+                PadHome.Games.Open(address);
                 return;
             }
         }

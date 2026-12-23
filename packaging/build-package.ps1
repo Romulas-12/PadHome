@@ -35,4 +35,6 @@ Remove-Item -LiteralPath $config
 
 dotnet publish (Join-Path $root 'src\PadHome') -c Release -o $Out --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'Збірка не вдалася' }
+# Опис для налагодження користувачеві не потрібен.
+Remove-Item -Path (Join-Path $Out '*.pdb')
 Write-Output "Готово: $Out"

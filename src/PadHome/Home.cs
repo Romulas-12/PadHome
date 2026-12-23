@@ -66,7 +66,7 @@ internal sealed class Home
         _w = SystemParameters.PrimaryScreenWidth; _h = SystemParameters.PrimaryScreenHeight;
         _k = Math.Min(_w / 1600, _h / 900);
         _powerItems = power;
-        _home = new HomePage(_w, _h, _k, Play, ToggleFavorite);
+        _home = new HomePage(_w, _h, _k, Play, ToggleFavorite, ShowPageOf);
         _apps = new AppsPage(_w, _h, _k, Launch, Animate);
         _settings = new SettingsPage(_w, _h, _k, Restyle, Animate, _home.Count);
         _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings };
@@ -84,7 +84,7 @@ internal sealed class Home
         _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
         _window.MouseMove += (_, e) => Point(e.GetPosition(_surface));
-        _window.MouseLeave += (_, _) => { _hover = -1; _over = null; _surface.InvalidateVisual(); };
+        _window.MouseLeave += (_, _) => { _hover = -1; _over = null; Current.Hovered = null; _surface.InvalidateVisual(); };
         _window.MouseLeftButtonUp += (_, e) => Click(e.GetPosition(_surface));
         // Права й бокова кнопки миші: на крок назад.
         _window.MouseDown += (_, e) => { if (e.ChangedButton is System.Windows.Input.MouseButton.Right or System.Windows.Input.MouseButton.XButton1) { e.Handled = true; Input.Use(Device.Mouse); Do(PadEvent.Back); } };
@@ -216,6 +216,14 @@ internal sealed class Home
         Animate();
     }
 
+    private void ShowPageOf(Game game)
+    {
+        if (_message is not null || game.Page is not { } open) return;
+        Log.Write($"Сторінка в магазині: {game.Id}");
+        Say($"{T("Відкриваю", "Opening")}: {game.Store}", 30);
+        open();
+    }
+
     private void ToggleFavorite(Game game)
     {
         var favorites = Settings.Current.Favorites;
@@ -325,6 +333,7 @@ internal sealed class Home
     {
         var before = Selected;
         (_hover, _over) = (-1, null);   // тепер керують не мишею
+        Current.Hovered = null;
         foreach (var page in _pages.Values) page.Unwheel();
         Act(e);
         if (e is PadEvent.Up or PadEvent.Down or PadEvent.Left or PadEvent.Right or PadEvent.PageLeft or PadEvent.PageRight && !Selected.Equals(before)) Sounds.Move();
@@ -346,6 +355,7 @@ internal sealed class Home
         bool moved = menu != _hover || !Equals(over?.Id, _over?.Id);
         if (moved && (menu >= 0 || over is not null)) Sounds.Move();
         (_hover, _over) = (menu, over);
+        Current.Hovered = over?.Id;
         if (moved) _surface.InvalidateVisual();
     }
 

@@ -19,6 +19,8 @@ internal sealed record Game(string Id, string Name, string Store, Action Launch)
     public bool Favorite { get; set; }
     public ImageSource? Logo { get; set; }
     public ImageSource? Icon { get; init; }    // коли обкладинки нема
+    /// <summary>Відкриває сторінку гри в її магазині; null, якщо модуль цього не вміє.</summary>
+    public Action? Page { get; init; }
     /// <summary>Вікно магазину, яке з'являється під час запуску й яке варто сховати.</summary>
     public ClientWindow? Client { get; init; }
 }

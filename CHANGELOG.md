@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.2.1
+
+### Українською
+- Біля сердечка є кнопка, що відкриває сторінку гри в її магазині
+
+### English
+- A button next to the heart opens the page of the game in its store
+
 ## 0.2.0
 
 ### Українською

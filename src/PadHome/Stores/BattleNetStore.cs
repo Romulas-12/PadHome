@@ -11,6 +11,31 @@ internal sealed class BattleNetStore : IStore
     public bool NeedsCursor(string? path) => Stores.SameFile(path, "Battle.net.exe");
     public void Open() { if (Client is { } client) Stores.OpenMaximized(client, NeedsCursor); }
 
+    /// <summary>Сторінка гри в клієнті. Щойно запущений клієнт перше прохання губить, тому повторюємо його, коли з'явиться головне вікно.</summary>
+    private async void ShowPage(string client, string product)
+    {
+        IntPtr Main() => Native.AppWindows().FirstOrDefault(w => w.Title == Name && NeedsCursor(Native.ProcessPath(w.Process))).Handle;
+        try
+        {
+            string page = $"--game={product} --productcode={product}";
+            bool cold = Main() == IntPtr.Zero;
+            PadHome.Games.Run(client, page);
+            for (int i = 0; i < 480; i++)   // вхід в акаунт може тривати довго
+            {
+                await Task.Delay(250);
+                var window = Main();
+                if (window == IntPtr.Zero) continue;
+                Native.Maximize(window);
+                Native.BringToFront(window);
+                if (!cold) return;
+                await Task.Delay(5000);
+                PadHome.Games.Run(client, page);
+                return;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception ex) { Log.Write($"Сторінка Battle.net: {ex.Message}"); }
+    }
+
     // Ідентифікатор продукту, код для --exec="launch …" і назва. Коди Blizzard не описує, вони відомі зі спільноти.
     private static readonly Dictionary<string, (string? Code, string Name)> Blizzard = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -63,6 +88,7 @@ internal sealed class BattleNetStore : IStore
             result.Add(new Game($"{Id}:{p.Uid}", known.Name ?? Path.GetFileName(p.Path.TrimEnd('/', '\\')), Name, launch)
             {
                 Icon = exe is null ? null : Apps.FileIcon(exe), 
+                Page = client is null ? null : () => ShowPage(client, p.Uid),
                 Client = known.Code is not null && client is not null ? new ClientWindow(Path.GetFullPath(p.Path), exe, NeedsCursor, "Battle.net", launch) : null
             });
         }
