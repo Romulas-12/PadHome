@@ -106,4 +106,4 @@ PadHome відкриває головний екран. `--background` лише 
 
 ## Ліцензія
 
-Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). PadHome не пов'язаний із Microsoft, Sony, Valve, Blizzard чи Discord; назви продуктів належать їхнім власникам.
+Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). [Умови користування](TERMS.md) й [політика конфіденційності](PRIVACY.md), англійською. PadHome не пов'язаний із Microsoft, Sony, Valve, Blizzard чи Discord; назви продуктів належать їхнім власникам.

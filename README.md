@@ -106,4 +106,4 @@ The icon is drawn by `dotnet run --project tools/IconMaker`.
 
 ## License
 
-Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). PadHome is not affiliated with Microsoft, Sony, Valve, Blizzard or Discord; product names belong to their owners.
+Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). [Terms of use](TERMS.md), [privacy policy](PRIVACY.md). PadHome is not affiliated with Microsoft, Sony, Valve, Blizzard or Discord; product names belong to their owners.
