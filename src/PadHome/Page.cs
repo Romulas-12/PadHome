@@ -125,7 +125,9 @@ internal abstract class Page(double width, double height, double k)
             dc.DrawImage(logo, new Rect(box.X + (box.Width - w) / 2, box.Bottom - box.Width * 0.08 - h, w, h));
         }
         if (!plain && game.Price is { } price && game.State is null) Tag(dc, box, price); else if (!plain) Uninstalled(dc, box, game);
-        if (game.Shared is { } lender) Family(dc, box, lender);
+        bool running = !plain && game.Running is not null;
+        if (running) RunTag(dc, box);
+        if (game.Shared is { } lender) Family(dc, running ? new Rect(box.X, box.Y + 36 * K, box.Width, box.Height) : box, lender);
         dc.Pop();
     }
 
@@ -143,19 +145,30 @@ internal abstract class Page(double width, double height, double k)
 
     // ---------- кнопки гри, однакові на головному екрані й у картці ----------
 
-    protected enum Act { Play, Favorite, Store, Remove }
+    protected enum Act { Play, Close, Favorite, Store, Sleep, Remove }
+
+    /// <summary>Закрити запущену гру; питає головне вікно.</summary>
+    public Action<Game> Quit { get; set; } = _ => { };
+    /// <summary>Увімкнути або вимкнути сон після завантаження.</summary>
+    public Action ToggleSleep { get; set; } = () => { };
+    public static bool SleepOn { get; set; }
 
     /// <summary>Видалення останнє, щоб не натиснути його замість «Грати».</summary>
-    protected static Act[] Acts(Game g) => g.Price is not null ? [Act.Play, Act.Store] : [Act.Play, Act.Favorite, .. g.Page is null ? Array.Empty<Act>() : [Act.Store], .. g.Remove is null || !g.Installed || g.Waiting is not null ? Array.Empty<Act>() : [Act.Remove]];
+    protected static Act[] Acts(Game g) => g.Price is not null ? [Act.Play, Act.Store] : [Act.Play, .. g.Running is not null && g.Waiting is null ? [Act.Close] : Array.Empty<Act>(), Act.Favorite, .. g.Page is null ? Array.Empty<Act>() : [Act.Store],
+        // У режимі Xbox меню живлення своє, від Windows, тому пункт про сон стоїть біля гри.
+        .. g.State is not null && Native.XboxModeActive == true ? [Act.Sleep] : Array.Empty<Act>(),
+        .. g.Remove is null || !g.Installed || g.Waiting is not null || g.Running is not null ? Array.Empty<Act>() : [Act.Remove]];
 
     /// <summary>Порожньо, поки гра встановлюється: тоді головна кнопка лише показує перебіг.</summary>
-    protected static string Verb(Game g) => g.State is not null || g.Waiting is not null ? "" : g.Price is { Ready: false } ? g.Price.Soon ? T("Переглянути", "View") : T("Придбати", "Buy") : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
+    protected static string Verb(Game g) => g.State is not null || g.Waiting is not null ? "" : g.Running is not null ? T("Продовжити", "Resume") : g.Price is { Ready: false } ? g.Price.Soon ? T("Переглянути", "View") : T("Придбати", "Buy") : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
 
     protected static string Caption(Game g, Act act) => act switch
     {
         Act.Favorite => g.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"),
         Act.Store => g.State is null ? T("Відкрити в магазині", "Open in the store") : T("Завантаження в магазині", "Downloads in the store"),
         Act.Remove => T("Видалити гру", "Uninstall the game"),
+        Act.Close => T("Закрити гру", "Close the game"),
+        Act.Sleep => SleepOn ? T("Не засинати після завантаження", "Do not sleep after downloads") : T("Сон після завантаження", "Sleep after downloads"),
         _ => Verb(g)
     };
 
@@ -181,7 +194,19 @@ internal abstract class Page(double width, double height, double k)
 
     private static readonly Brush BarBack = Frozen(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)));
 
-    protected static string ActGlyph(Game g, Act act) => act switch { Act.Store => "\uE719", Act.Remove => "\uE74D", _ => g.Favorite ? "\uEB52" : "\uEB51" };
+    protected static string ActGlyph(Game g, Act act) => act switch { Act.Store => "\uE719", Act.Remove => "\uE74D", Act.Close => "\uE711", Act.Sleep => "\uE708", _ => g.Favorite ? "\uEB52" : "\uEB51" };
+
+    protected static Brush ActBrush(Game g, Act act) => act == Act.Favorite && g.Favorite ? Heart : act == Act.Sleep && SleepOn ? Accent : Fore;
+
+    /// <summary>«Запущено» на плитці.</summary>
+    private void RunTag(DrawingContext dc, Rect box)
+    {
+        var text = Layout(T("Запущено", "Running"), 15 * K, ButtonInk, Font, box.Width - 46 * K, 1);
+        var pill = new Rect(box.X + 8 * K, box.Y + 8 * K, text.Width + 38 * K, 30 * K);
+        dc.DrawRoundedRectangle(ButtonFill, null, pill, 15 * K, 15 * K);
+        dc.DrawEllipse(ButtonInk, null, new Point(pill.X + 16 * K, pill.Y + 15 * K), 4.5 * K, 4.5 * K);
+        dc.DrawText(text, new Point(pill.X + 27 * K, pill.Y + (pill.Height - text.Height) / 2));
+    }
 
     /// <summary>Ціна на плитці гри з магазину.</summary>
     private void Tag(DrawingContext dc, Rect box, Price price)

@@ -4,12 +4,17 @@
 
 A home screen and Start for Windows 11 that you drive with a DualSense controller, so a PC under the TV feels like a console.
 
-**Status: early.** The home screen and Start work. An installer is not written yet. The interface is in English and Ukrainian.
+![The home screen: favourites, the chosen game, the library](docs/images/home.png)
+
+<sub>The games in the pictures are made up.</sub>
+
+**Status: early.** The home screen and Start work. There is no installer yet, so it takes a few steps: [Install](#install). The interface is in English and Ukrainian.
 
 ## What it does
 
-- **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game. The plus tile opens all games of your accounts, with search; PadHome installs and uninstalls Steam games itself if you are signed in, through the same requests Steam's site uses for remote installs; otherwise you confirm in the window of the store. PadHome shows the progress.
-- **Power:** sleep, restart, shut down, switch user and sign out from the top right corner. In Xbox mode Windows has its own power menu, so PadHome hides this one.
+- **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game. The plus tile opens all games of your accounts, with search; PadHome installs and uninstalls Steam games itself if you are signed in, through the same requests Steam's site uses for remote installs; otherwise you confirm in the window of the store. PadHome shows the progress. The library and all games can be sorted: recent, by name, by play time, by size; in the library this is △.
+- **A running game** comes first, with Resume and Close the game. PadHome asks the game to close the way the window's cross does, and forces it only when it does not respond and you agree.
+- **Power:** sleep, sleep after downloads, restart, shut down, switch user and sign out from the top right corner. If a game is running, PadHome warns first. In Xbox mode Windows has its own power menu, so PadHome hides this one.
 - **Stores:** the Steam store opens in Big Picture. Battle.net has no controller support, so there the right stick moves the cursor, R2 clicks, the left stick scrolls, △ opens the touch keyboard and ○ is Esc. Signing in and buying always happen in the stores themselves.
 - **Start:** tiles for the installed apps, with your pinned ones first.
 - **Themes:** the default one follows the colour and the light or dark mode of Windows, at once when you change them. You can add your own or someone else's: colours, layout, background and animation in one small file. See [themes](themes/README.md).
@@ -44,6 +49,24 @@ PadHome has no window switcher of its own. In the Windows full screen experience
 - DualSense or DualSense Edge, over USB or Bluetooth. Other controllers are not supported yet; the keyboard always works.
 
 Steam may open Big Picture on the PS button as well. To stop it, turn off the Guide button option in Steam's controller settings.
+
+## Install
+
+1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), x64.
+2. Download `PadHome-X.Y.Z.zip` from the [latest release](https://github.com/Romulas-12/PadHome/releases/latest).
+3. Just to try it, unpack the archive and run `PadHome.exe`. PadHome does not update itself this way.
+4. For PadHome to update itself and to be the home app of Xbox mode, turn on Developer Mode in Windows Settings and run in PowerShell:
+
+```powershell
+$version = "X.Y.Z"   # number of the release
+$folder = "$env:LOCALAPPDATA\Programs\PadHome\$version"
+Expand-Archive "$HOME\Downloads\PadHome-$version.zip" $folder
+Add-AppxPackage -Register "$folder\AppxManifest.xml"
+```
+
+Developer Mode is needed because the package is not signed yet. It lets Windows install unsigned apps, so leave it off if that does not suit you. Windows gives such a package to one user of the PC only. To remove it: `Get-AppxPackage PadHome | Remove-AppxPackage`, then delete the folder.
+
+![The sorting list](docs/images/sorting.png)
 
 ## Build and run
 

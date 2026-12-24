@@ -16,19 +16,25 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
     private readonly Glide _outline = new();
 
     public bool IsOpen => _open;
-    public bool Waits(Game game) => _open && !_remove && _offer is null && _game?.Id == game.Id;
+    public bool Waits(Game game) => _open && _plain is null && !_remove && _offer is null && _game?.Id == game.Id;
 
     public void Open(Game game, bool remove)
     {
         // Для видалення спершу вибрано «Скасувати»: випадкове натискання нічого не зітре.
-        (_game, _remove, _offer, _open, _button) = (game, remove, null, true, remove ? 1 : 0);
+        (_plain, _game, _remove, _offer, _open, _button) = (null, game, remove, null, true, remove ? 1 : 0);
     }
+    private sealed record Plain(string Title, string Text, string Yes, Action Run);
+    private Plain? _plain;   // звичайне питання, без гри й обкладинки
+    /// <summary>Спершу вибрано «Скасувати».</summary>
+    public void Ask(string title, string text, string yes, Action run) => (_plain, _open, _button) = (new(title, text, yes, run), true, 1);
+
     public void Set(Offer offer) => (_offer, _button) = (offer, 0);
     public void Close() => _open = false;
 
     private bool Full => _offer is { } o && o.Free < o.Needed;
     private (string Text, bool Main, bool Yes)[] Buttons =>
-        _remove ? [(T("Видалити", "Uninstall"), false, true), (T("Скасувати", "Cancel"), false, false)]
+        _plain is { } plain ? [(plain.Yes, false, true), (T("Скасувати", "Cancel"), false, false)]
+        : _remove ? [(T("Видалити", "Uninstall"), false, true), (T("Скасувати", "Cancel"), false, false)]
         : _offer is null ? [(T("Скасувати", "Cancel"), false, false)]
         : Full ? [(T("Зрозуміло", "OK"), true, false)]
         : [(T("Встановити", "Install"), true, true), (T("Скасувати", "Cancel"), false, false)];
@@ -52,7 +58,8 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
     {
         bool agreed = Buttons[i].Yes;
         Close();
-        if (agreed) yes(_game!, _remove);
+        if (!agreed) return;
+        if (_plain is { } plain) plain.Run(); else yes(_game!, _remove);
     }
 
     public override Hover? Under(Point p)
@@ -69,19 +76,31 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
     }
 
     private double Top => _remove ? 250 : 230;
-    private Rect Card => Place(330, Top, 940, _remove ? 360 : 400);
-    private Rect ButtonBox(int i) => Place(620 + (i == 0 ? 0 : _remove ? 264 : 314), Top + (_remove ? 250 : 300), _remove || (i == 0 && _offer is null) || i == 1 ? 240 : 290, 70);
+    private Rect Card => _plain is not null ? Place(430, 290, 740, 290) : Place(330, Top, 940, _remove ? 360 : 400);
+    private Rect ButtonBox(int i) => _plain is not null ? Place(470 + i * 304, 476, 280, 70) : Place(620 + (i == 0 ? 0 : _remove ? 264 : 314), Top + (_remove ? 250 : 300), _remove || (i == 0 && _offer is null) || i == 1 ? 240 : 290, 70);
 
     protected override (double At, double End) Scrolled => (0, 0);
     public override bool Step(double dt) => Ease.To(ref _shown, _open ? 1 : 0, dt, 18) | _outline.Step(_open ? ButtonBox(_button) : default, _open && Focused, dt);
 
     public override void Draw(DrawingContext dc)
     {
-        if (_shown < 0.01 || _game is not { } game) return;
+        if (_shown < 0.01 || (_plain is null && _game is null)) return;
         dc.PushOpacity(_shown);
         dc.DrawRectangle(Veil, null, new Rect(0, 0, W, H));
+        dc.DrawRoundedRectangle(PanelFill, new Pen(Focus, 1.5 * K), Card, Round(20), Round(20));
+        if (_plain is { } plain)
+        {
+            Write(dc, plain.Title, 470 * K, 316 * K, 36 * K, Fore, Font, max: 660 * K);
+            dc.DrawText(Layout(plain.Text, 19 * K, Dim, Font, 660 * K, 3), new Point(470 * K, 378 * K));
+        }
+        else DrawGame(dc, _game!);
+        DrawButtons(dc);
+        dc.Pop();
+    }
+
+    private void DrawGame(DrawingContext dc, Game game)
+    {
         var card = Card;
-        dc.DrawRoundedRectangle(PanelFill, new Pen(Focus, 1.5 * K), card, Round(20), Round(20));
         Cover(dc, game, new Rect(card.X + 34 * K, card.Y + 34 * K, 219 * K, 292 * K), Round(12), plain: true);
         double x = card.X + 290 * K;
         Write(dc, _remove ? T("Видалити гру?", "Uninstall the game?") : Full ? T("Не вистачає місця", "Not enough space") : T("Встановити гру?", "Install the game?"), x, card.Y + 32 * K, 38 * K, Fore, Font);
@@ -99,6 +118,10 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
             Line2(dc, card.Y + 214 * K, Full ? T("Вільно", "Free") : T("Встановиться на", "Installs to"),
                 _offer is not { } p ? wait : Full ? $"{p.Where} · {InstallState.Size(p.Free)}" : $"{p.Where} · {T("вільно", "free")} {InstallState.Size(p.Free)}", Full ? Heart : Fore);
         }
+    }
+
+    private void DrawButtons(DrawingContext dc)
+    {
         for (int i = 0; i < Buttons.Length; i++)
         {
             var (label, main, _) = Buttons[i];
@@ -109,7 +132,6 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
             dc.DrawText(text, new Point(b.X + (b.Width - text.Width) / 2, b.Y + (b.Height - text.Height) / 2));
         }
         if (_open) Outline(dc, _outline, 35 * K);
-        dc.Pop();
     }
 
     private void Line2(DrawingContext dc, double y, string name, string value, Brush brush)

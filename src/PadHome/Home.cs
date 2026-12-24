@@ -9,6 +9,10 @@ namespace PadHome;
 
 internal enum PageId { Home, Apps, Settings, All }
 
+/// <param name="Question">Що спитати, якщо працює гра; null, якщо гру це не закриває.</param>
+/// <param name="Sleeps">Це пункт «Сон».</param>
+internal sealed record PowerItem(string Glyph, Func<string> Name, Action Run, Func<string>? Question = null, bool Sleeps = false, bool Checked = false);
+
 /// <summary>
 /// Головне вікно: угорі вкладки, магазини й налаштування, під ними один з екранів. На відміну від перемикача це звичайне вікно, тому гра відкривається над ним.
 /// </summary>
@@ -19,7 +23,8 @@ internal sealed class Home
     private sealed record MenuItem(string Glyph, Func<string> Name, PageId? Page, bool Tab = false, Action? Run = null, ImageSource? Icon = null);
 
     private readonly Window _window;
-    private readonly Surface _surface;
+    // Тло окремим шаром: воно рухається весь час, а написи й обкладинки при цьому не перемальовуються.
+    private readonly Surface _surface, _back;
     private double _w, _h, _k;   // _k: одиниць екрана в одиниці макета 1600x900
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<PageId, Page> _pages;
@@ -29,8 +34,8 @@ internal sealed class Home
     private readonly SettingsPage _settings;
     private readonly ConfirmPage _confirm;
     private MenuItem[] _menu = [];
-    private readonly Func<(string Glyph, Func<string> Name, Action Run)[]> _powerItems;
-    private (string Glyph, Func<string> Name, Action Run)[]? _power;   // відкрите меню живлення
+    private readonly Func<PowerItem[]> _powerItems;
+    private PowerItem[]? _power;   // відкрите меню живлення
     private int _powerItem;
     private bool _xbox;                  // для якого режиму побудовано меню
     private double _powerShown;
@@ -65,7 +70,7 @@ internal sealed class Home
     /// <summary>Те, чим зараз керують: питання поверх екрана або сам екран.</summary>
     private Page Top => _confirm.IsOpen ? _confirm : Current;
 
-    public Home(Func<(string Glyph, Func<string> Name, Action Run)[]> power)
+    public Home(Func<PowerItem[]> power)
     {
         _w = SystemParameters.PrimaryScreenWidth; _h = SystemParameters.PrimaryScreenHeight;
         _k = Math.Min(_w / 1600, _h / 900);
@@ -77,20 +82,25 @@ internal sealed class Home
         _confirm = new ConfirmPage(_w, _h, _k, Agreed);
         _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings, [PageId.All] = _all };
 
+        foreach (var page in _pages.Values) (page.Quit, page.ToggleSleep) = (AskQuit, ToggleSleep);
         BuildMenu();
 
+        _back = new Surface(DrawBack);
         _surface = new Surface(Draw);
+        var layers = new System.Windows.Controls.Grid();
+        layers.Children.Add(_back);
+        layers.Children.Add(_surface);
         _window = new Window
         {
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = Brushes.Black,
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = _w, Height = _h, Content = _surface
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = _w, Height = _h, Content = layers
         };
         Handle = new WindowInteropHelper(_window).EnsureHandle();
         Paint.Scale = HwndSource.FromHwnd(Handle).CompositionTarget.TransformToDevice.M11;   // чіткий текст і розмір чужих вікон
         ApplyStyle();
         _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
-        _window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Back && _power is null && !_inMenu && !_confirm.IsOpen) { e.Handled = true; Current.Backspace(); Animate(); } };
-        _window.TextInput += (_, e) => { if (_power is null && !_inMenu && !_confirm.IsOpen && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
+        _window.PreviewKeyDown += (_, e) => { Touch(); if (Wake()) { e.Handled = true; return; } if (_splash is null && e.Key == System.Windows.Input.Key.Back && _power is null && !_inMenu && !_confirm.IsOpen) { e.Handled = true; Current.Backspace(); Animate(); } };
+        _window.TextInput += (_, e) => { if (_splash is null && _power is null && !_inMenu && !_confirm.IsOpen && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
         Accounts.Changed += () => { Ready(_games); _all.Changed(); _settings.Reread("stores"); };
         Covers.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
@@ -102,12 +112,17 @@ internal sealed class Home
         _window.MouseWheel += (_, e) =>
         {
             Input.Use(Device.Mouse);
+            Touch();
+            if (Wake() || _splash is not null) return;
             if (_power is null && !_confirm.IsOpen) Current.Wheel(e.GetPosition(_surface), -e.Delta / 120.0 * 170 * _k);
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { Fit(); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
-        CompositionTarget.Rendering += OnFrame;
+        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        // Без анімацій рухається лише тло, а йому досить 30 кадрів: тоді WPF не прокидається на кожен кадр екрана.
+        var slow = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+        slow.Tick += (_, e) => { if (!_everyFrame) OnFrame(null, e); };
+        slow.Start();
         var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
         {
@@ -122,6 +137,9 @@ internal sealed class Home
             }
             if (_message is not null && _clock.Elapsed > _messageUntil) { _message = null; Animate(); }
             if (InFront) Batteries.Refresh();
+            if (_saver && !InFront) Wake();
+            else if (!_saver && Settings.Current.SaverMinutes is > 0 and var minutes && InFront && _splash is null && _ask is null && _power is null && !_confirm.IsOpen && !Current.Modal && !AllGamesPage.Typing
+                && _clock.Elapsed - Touched > TimeSpan.FromMinutes(minutes)) StartSaver();
             _surface.InvalidateVisual();
         };
         tick.Start();
@@ -147,7 +165,7 @@ internal sealed class Home
         menu.Add(new("\uE713", () => T("Налаштування", "Settings"), PageId.Settings));
         // У режимі Xbox живлення є в меню самої Windows.
         _xbox = Native.XboxModeActive == true;
-        if (!_xbox) menu.Add(new(PowerGlyph, () => T("Живлення", "Power"), null, false, () => { _power = _powerItems(); _powerItem = 0; }));
+        if (!_xbox) menu.Add(new(PowerGlyph, () => T("Живлення", "Power"), null, false, () => { _power = PowerMenu(); _powerItem = 0; }));
         _menu = [.. menu];
         _item = Math.Clamp(_item, 0, _menu.Length - 1);
     }
@@ -217,6 +235,8 @@ internal sealed class Home
     private void Go(PageId page)
     {
         _inMenu = false;
+        _splash = null;
+        Wake();
         if (page != _page)
         {
             Current.Exit();
@@ -270,8 +290,8 @@ internal sealed class Home
             (owned.Find(g => g.Id == i.Game.Id) is { } own ? i.Game with { Name = own.Name, LastPlayed = own.LastPlayed, Total = own.Total, Shared = own.Shared } : i.Game) with { State = i.State })];
         known.UnionWith(installing.Select(g => g.Id));
         List<Game> all = [.. installing, .. games, .. owned.Where(g => !known.Contains(g.Id))];
-        foreach (var g in all) (g.Favorite, g.Waiting) = (Settings.Current.Favorites.Contains(g.Id),
-            _ask?.Game.Id == g.Id ? $"{T("Підтвердьте у вікні", "Confirm in the window of")} {g.Store}"
+        foreach (var g in all) (g.Favorite, g.Running, g.Waiting) = (Settings.Current.Favorites.Contains(g.Id), g.Installed ? _running.GetValueOrDefault(g.Id) : null,
+            _closing?.Id == g.Id ? T("Закриваю гру…", "Closing the game…") : _ask?.Game.Id == g.Id ? $"{T("Підтвердьте у вікні", "Confirm in the window of")} {g.Store}"
             : _quiet?.Game.Id == g.Id ? _quiet.Remove ? T("Видаляється", "Uninstalling") : T("Починаю встановлення", "Starting the installation") : null);
         _shown = all;
         _home.Fill([.. installing, .. games], all);
@@ -297,6 +317,7 @@ internal sealed class Home
 
     private void Play(Game game)
     {
+        if (game.Running is { } running) { Native.BringToFront(running.Window); return; }
         if (game.Price is { Ready: false })
         {
             _shopping = true;
@@ -316,7 +337,8 @@ internal sealed class Home
         {
             Games.Start(game);
             if (game.Client is { } window) Cover(game.Name, window);
-            Say($"{T("Запускаю", "Starting")}: {game.Name}", 90);
+            if (game.Folder.Length > 0) (_splash, _splashDrawn, _splashSince, _splashSeen) = (game, game, _clock.Elapsed, null);
+            else Say($"{T("Запускаю", "Starting")}: {game.Name}", 90);   // не дізнаємося, коли гра відкрилася
             Ready([.. _games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.FileNotFoundException)
@@ -326,6 +348,216 @@ internal sealed class Home
             Say($"{game.Name}: {T("не вдалося запустити", "could not start")}", 5);
         }
     }
+
+    // ---------- запущені ігри ----------
+
+    private Dictionary<string, RunInfo> _running = [];
+    private TimeSpan _scanned;
+    private (string Id, string Name, int Process, TimeSpan Until)? _closing;
+
+    /// <summary>Шукає вікна програм, що лежать у теках ігор: так видно й ті, які запустили повз PadHome.</summary>
+    private void Scan()
+    {
+        _scanned = _clock.Elapsed;
+        var folders = _games.Where(g => g.Folder.Length > 0).Select(g => (g.Id, g.Folder)).ToList();
+        var now = new Dictionary<string, RunInfo>();
+        if (folders.Count > 0)
+            foreach (var (window, _, process) in Native.AppWindows())
+            {
+                if (window == Handle || Native.ProcessPath(process) is not { } path || RunLogic.Owner(path, folders) is not { } id || now.ContainsKey(id)) continue;
+                now[id] = _running.TryGetValue(id, out var known) && known.Process == process ? known with { Window = window } : new(window, process, StartOf(process));
+            }
+        if (now.Count == _running.Count && now.All(r => _running.TryGetValue(r.Key, out var known) && known == r.Value)) return;
+        var started = now.Keys.Except(_running.Keys).ToList();
+        foreach (var id in started) Log.Write($"Працює: {id}");
+        foreach (var id in _running.Keys.Except(now.Keys)) Log.Write($"Закрито: {id}");
+        _running = now;
+        Ready(_games);
+        if (started.Count > 0 && _page == PageId.Home && !_confirm.IsOpen) _home.Choose(started[0]);
+    }
+
+    private static DateTime? StartOf(int process)
+    {
+        try { using var p = Process.GetProcessById(process); return p.StartTime; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    private void AskQuit(Game game) => _confirm.Ask(T("Закрити гру?", "Close the game?"), $"{game.Name}. {T("Незбережене може зникнути. Якщо гра не зберігається сама, збережіться в ній.", "Unsaved progress may be lost. If the game does not save by itself, save in it first.")}", T("Закрити", "Close"), () => QuitGame(game));
+
+    /// <summary>Просить гру закритися, як хрестик вікна.</summary>
+    private void QuitGame(Game game)
+    {
+        if (!_running.TryGetValue(game.Id, out var run)) return;
+        Log.Write($"Закриваю: {game.Id}");
+        if (!Native.Close(run.Window)) { Tell($"{game.Name}: {T("Windows не дозволяє закрити цю гру звідси", "Windows does not let PadHome close this game")}", 6); return; }
+        _closing = (game.Id, game.Name, run.Process, _clock.Elapsed + TimeSpan.FromSeconds(15));
+        Ready(_games);
+    }
+
+    private void WatchClosing(TimeSpan now)
+    {
+        if (_closing is not { } closing) return;
+        bool gone = !_running.TryGetValue(closing.Id, out var run) || run.Process != closing.Process;
+        if (!gone && now < closing.Until) return;
+        _closing = null;
+        Ready(_games);
+        if (gone) Tell($"{T("Закрито", "Closed")}: {closing.Name}", 4);
+        else if (InFront && !_confirm.IsOpen)
+            _confirm.Ask(T("Гра не закривається", "The game does not close"), $"{closing.Name}. {T("Можливо, вона про щось питає: «Продовжити» покаже її. Якщо закрити примусово, незбережене зникне.", "It may be asking something: Resume shows it. If you force it to close, unsaved progress is lost.")}",
+                T("Примусово", "Force"), () => Kill(closing.Id, closing.Process));
+        Animate();
+    }
+
+    private void Kill(string id, int process)
+    {
+        Scan();
+        if (!_running.TryGetValue(id, out var run) || run.Process != process) return;   // номер процесу вже міг дістатися іншій програмі
+        Log.Write($"Закриваю примусово: {id}");
+        try { using var p = Process.GetProcessById(process); p.Kill(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { Log.Write(ex.Message); Tell(T("Не вдалося закрити гру", "Could not close the game"), 5); }
+    }
+
+    // ---------- сон після завантаження ----------
+
+    private readonly SleepAfter _sleep = new();
+    private readonly SleepNotice _notice = new();
+    private (TimeSpan Touch, uint Input)? _countdown;   // що було востаннє натиснуто, коли почався відлік
+
+    private PowerItem[] PowerMenu()
+    {
+        var items = _powerItems().ToList();
+        if (_installing.Count > 0 || _sleep.On)
+            items.Insert(items.FindIndex(i => i.Sleeps) + 1, new("\uE896", () => T("Сон після завантаження", "Sleep after downloads"), ToggleSleep, Checked: _sleep.On));
+        return [.. items];
+    }
+
+    private void ToggleSleep() => SetSleep(!_sleep.On, _sleep.On ? T("ПК не засне після завантаження", "The PC stays on after downloads") : T("ПК засне, коли все завантажиться", "The PC will sleep when everything is downloaded"));
+
+    private void SetSleep(bool on, string? say)
+    {
+        _sleep.Set(on);
+        (Page.SleepOn, _countdown) = (on, null);
+        _notice.Hide();
+        Log.Write($"Сон після завантаження: {(on ? "так" : "ні")}");
+        if (say is not null) Tell(say, 4);
+        Animate();
+    }
+
+    private void WatchSleep(TimeSpan now)
+    {
+        if (!_sleep.On) return;
+        var step = _sleep.Update(now, _installing.Count > 0, _running.Count > 0 || _splash is not null || !Native.SessionOnScreen);
+        if (step == SleepStep.Waiting) { _countdown = null; _notice.Hide(); return; }
+        if (step == SleepStep.Now)
+        {
+            SetSleep(false, null);
+            _powerItems().FirstOrDefault(i => i.Sleeps)?.Run();
+            return;
+        }
+        var seen = (Touched, Native.LastInput);
+        _countdown ??= seen;
+        if (_countdown != seen) { SetSleep(false, T("Сон скасовано", "Sleep cancelled")); return; }
+        _notice.Show(_sleep.SecondsLeft);
+    }
+
+    // ---------- заставки ----------
+
+    private Game? _splash, _splashDrawn;   // гра, що відкривається; _splashDrawn ще гасне
+    private TimeSpan _splashSince;
+    private TimeSpan? _splashSeen;         // коли з'явилося вікно гри
+    private double _splashShown, _saverShown;
+    private bool _saver;
+    private TimeSpan _saverSince;
+    private Game[] _gallery = [];
+    private long _touched;
+
+    private TimeSpan Touched => TimeSpan.FromTicks(Interlocked.Read(ref _touched));
+    /// <summary>Хтось щось натиснув. Кличе й потік геймпада.</summary>
+    public void Touch() => Interlocked.Exchange(ref _touched, _clock.Elapsed.Ticks);
+
+    private void WatchSplash(TimeSpan now)
+    {
+        if (_splash is not { } game) return;
+        if (_running.ContainsKey(game.Id)) _splashSeen ??= now;
+        // Вікно вже є, але гра може ще кілька секунд лишатися позаду.
+        if (_splashSeen is { } seen && (!InFront || now - seen > TimeSpan.FromSeconds(4)) || now - _splashSince > TimeSpan.FromSeconds(90)) { _splash = null; Animate(); }
+    }
+
+    private void StartSaver()
+    {
+        _gallery = [.. _games.Where(g => g.Hero is not null).OrderBy(_ => Random.Shared.Next())];
+        (_saver, _saverSince) = (true, _clock.Elapsed);
+        _window.Cursor = System.Windows.Input.Cursors.None;
+        Animate();
+    }
+
+    /// <returns>true, якщо була заставка: натискання лише прибирає її.</returns>
+    public bool Wake()
+    {
+        if (!_saver) return false;
+        _saver = false;
+        _window.Cursor = null;
+        Animate();
+        return true;
+    }
+
+    private void DrawSplash(DrawingContext dc, Game game)
+    {
+        dc.PushOpacity(_splashShown);
+        dc.DrawRectangle(Night, null, new Rect(0, 0, _w, _h));
+        DrawHero(dc, game, 1, _clock.Elapsed.TotalSeconds - _splashSince.TotalSeconds);
+        dc.DrawRectangle(SplashShade, null, new Rect(0, 0, _w, _h));
+        double left = 100 * _k, bottom = 738 * _k;
+        if (game.Logo is { } logo)
+        {
+            double size = Math.Min(620 * _k / logo.Width, 230 * _k / logo.Height), w = logo.Width * size, h = logo.Height * size;
+            dc.DrawImage(logo, new Rect(left, bottom - h, w, h));
+        }
+        else { var name = Layout(game.Name, 80 * _k, White, Font, 1300 * _k, 1); dc.DrawText(name, new Point(left, bottom - name.Height)); }
+        Write(dc, $"{T("Запускаю через", "Starting with")} {game.Store}…", left, 758 * _k, 21 * _k, White, Font);
+        var bar = new Rect(left, 806 * _k, 420 * _k, 5 * _k);
+        dc.DrawRoundedRectangle(Pale, null, bar, bar.Height / 2, bar.Height / 2);
+        double part = 0.5 - 0.5 * Math.Cos(_clock.Elapsed.TotalSeconds * 1.8);
+        dc.DrawRoundedRectangle(White, null, new Rect(bar.X + part * bar.Width * 0.68, bar.Y, bar.Width * 0.32, bar.Height), bar.Height / 2, bar.Height / 2);
+        Hints(dc, left, _h - 36 * _k, false, ("○", T("До бібліотеки", "To the library")));
+        dc.Pop();
+    }
+
+    private void DrawHero(DrawingContext dc, Game game, double opacity, double seconds)
+    {
+        if (game.Hero is not { } hero || opacity <= 0) return;
+        double zoom = 1.02 + 0.004 * Math.Min(seconds, 30);
+        dc.PushOpacity(opacity);
+        dc.PushTransform(new ScaleTransform(zoom, zoom, _w / 2, _h * 0.4));
+        Fit(dc, hero, new Rect(0, 0, _w, _h));
+        dc.Pop(); dc.Pop();
+    }
+
+    private void DrawSaver(DrawingContext dc)
+    {
+        const double period = 20, change = 2;
+        double time = (_clock.Elapsed - _saverSince).TotalSeconds, within = time % period, fresh = Math.Clamp(within / change, 0, 1);
+        int turn = (int)(time / period);
+        dc.PushOpacity(_saverShown);
+        dc.DrawRectangle(Night, null, new Rect(0, 0, _w, _h));
+        var game = _gallery.Length > 0 ? _gallery[turn % _gallery.Length] : null;
+        if (game is not null)
+        {
+            if (turn > 0 && fresh < 1) DrawHero(dc, _gallery[(turn - 1) % _gallery.Length], 1, period + within);
+            DrawHero(dc, game, turn > 0 ? fresh : 1, within);
+            dc.DrawRectangle(Dusk, null, new Rect(0, 0, _w, _h));
+        }
+        // Годинник щоразу в іншому місці, щоб нічого не світилося довго на одному.
+        double x = (120 + (turn * 617 + 480) % 960) * _k, y = (110 + (turn * 389 + 330) % 520) * _k;
+        dc.PushOpacity(Math.Min(fresh, Math.Clamp((period - within) / change, 0, 1)));
+        Write(dc, DateTime.Now.ToString("HH:mm"), x, y, 120 * _k, White, Light);
+        if (game is not null) Write(dc, game.Name, x + 8 * _k, y + 152 * _k, 22 * _k, White, Font, max: 420 * _k);
+        dc.Pop();
+        dc.Pop();
+    }
+
+    private static readonly Brush Night = Solid(5, 8, 11), SplashShade = Shade(0x05080B, 0.4, 1, 0xE6),
+        Pale = Frozen(new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255))), Dusk = Frozen(new SolidColorBrush(Color.FromArgb(0x50, 0, 0, 0)));
 
     // ---------- встановлення й видалення ----------
 
@@ -437,8 +669,12 @@ internal sealed class Home
     /// <summary>Двічі на секунду: чи відповів користувач магазину і як посувається встановлення.</summary>
     private void Watch()
     {
-        if (!_window.IsVisible) return;
         var now = _clock.Elapsed;
+        if (now - _scanned > TimeSpan.FromSeconds(1) && ((_window.IsVisible && InFront) || _splash is not null || _closing is not null || _sleep.On)) Scan();
+        WatchSplash(now);
+        WatchClosing(now);
+        WatchSleep(now);
+        if (!_window.IsVisible && !_sleep.On) return;
         if (_ask is { } ask)
         {
             if (ask.Window == IntPtr.Zero || !Native.IsShown(ask.Window))
@@ -465,8 +701,8 @@ internal sealed class Home
             Ask(quiet.Game, quiet.Remove);
         }
         // Коли спереду гра, не читаємо нічого.
-        if (_reading || (!InFront && _ask is null)) return;
-        if (now - _read < TimeSpan.FromSeconds(_ask is not null || _quiet is not null ? 0.4 : _installing.Count > 0 || now < _lively ? 1 : 15)) return;
+        if (_reading || (!InFront && _ask is null && !_sleep.On)) return;
+        if (now - _read < TimeSpan.FromSeconds(_ask is not null || _quiet is not null ? 0.4 : !InFront ? 5 : _installing.Count > 0 || now < _lively ? 1 : 15)) return;
         (_reading, _read) = (true, now);
         int epoch = _epoch;
         Task.Run(() =>
@@ -577,6 +813,7 @@ internal sealed class Home
         if (!_covering) return;
         _covering = false;
         _message = null;
+        _splash = null;
         if (window == IntPtr.Zero) { Native.SetTopmost(Handle, false); Native.BringToFront(Handle); return; }
         Native.PlaceBelow(Handle, window);
         Native.BringToFront(window);
@@ -590,6 +827,9 @@ internal sealed class Home
 
     public void Do(PadEvent e)
     {
+        Touch();
+        if (Wake()) return;
+        if (_splash is not null) { if (e == PadEvent.Back) LeaveSplash(); return; }
         var before = Selected;
         (_hover, _over) = (-1, null);   // тепер керують не мишею
         _confirm.Hovered = null;
@@ -599,10 +839,15 @@ internal sealed class Home
         if (e is PadEvent.Up or PadEvent.Down or PadEvent.Left or PadEvent.Right or PadEvent.PageLeft or PadEvent.PageRight && !Selected.Equals(before)) Sounds.Move();
     }
 
+    /// <summary>Гра відкривається далі, а бібліотекою вже можна користуватися.</summary>
+    private void LeaveSplash() { _splash = null; if (_covering) Uncover(IntPtr.Zero); Animate(); }
+
     private void Point(Point p)
     {
         if (!Input.Moved(ref _mouse, p)) return;   // WPF повторює подію й тоді, коли змінився лише екран під нерухомою мишею
         Input.Use(Device.Mouse);
+        Touch();
+        if (Wake() || _splash is not null) return;
         if (_power is not null)
         {
             int at = Array.FindIndex([.. Enumerable.Range(0, _power.Length)], i => PowerBox(i).Contains(p));
@@ -632,19 +877,29 @@ internal sealed class Home
         {
             case PadEvent.Up: _powerItem = Math.Max(_powerItem - 1, 0); break;
             case PadEvent.Down: _powerItem = Math.Min(_powerItem + 1, _power!.Length - 1); break;
-            case PadEvent.Accept: var run = _power![_powerItem].Run; _power = null; run(); break;
+            case PadEvent.Accept: RunPower(_power![_powerItem]); break;
             case PadEvent.Back: _power = null; break;
         }
+    }
+
+    /// <summary>Коли працює гра, спершу попереджає, що вона закриється.</summary>
+    private void RunPower(PowerItem item)
+    {
+        _power = null;
+        Scan();
+        if (item.Question is null || _running.Count == 0) { item.Run(); return; }
+        string names = string.Join(", ", _running.Keys.Select(id => _games.Find(g => g.Id == id)?.Name).OfType<string>());
+        _confirm.Ask(item.Question(), $"{T("Працює", "Running")}: {names}. {T("Гра закриється, незбережене може зникнути.", "The game will close and unsaved progress may be lost.")}", item.Name(), item.Run);
     }
 
     private Rect PowerBox(int i)
     {
         var at = MenuBox(Array.FindIndex(_menu, m => m.Glyph == PowerGlyph));
         double y = Side ? Math.Min(at.Y, _h - (_shownPower.Length * 56 + 40) * _k) : 116 * _k;
-        return new(Side ? at.Right + 30 * _k : _w - 370 * _k, y + 10 * _k + i * 56 * _k, 316 * _k, 52 * _k);
+        return new(Side ? at.Right + 30 * _k : _w - 410 * _k, y + 10 * _k + i * 56 * _k, 356 * _k, 52 * _k);
     }
 
-    private (string Glyph, Func<string> Name, Action Run)[] _shownPower = [];   // останнє відкрите: ще малюється, поки гасне
+    private PowerItem[] _shownPower = [];   // останнє відкрите: ще малюється, поки гасне
 
     private void DrawPower(DrawingContext dc)
     {
@@ -657,7 +912,8 @@ internal sealed class Home
             var b = PowerBox(i);
             if (i == _powerItem) dc.DrawRoundedRectangle(Focus, Input.Mouse ? null : new Pen(Line, 2.5 * _k), b, 12 * _k, 12 * _k);
             Icon(dc, _shownPower[i].Glyph, b.X + 34 * _k, b.Y + 15 * _k, 22 * _k, Fore);
-            var name = Layout(_shownPower[i].Name(), 19 * _k, Fore, Font, b.Width - 80 * _k, 1);
+            if (_shownPower[i].Checked) Write(dc, "\uE73E", b.Right - 26 * _k, b.Y + 17 * _k, 18 * _k, Fore, Glyphs, center: true);
+            var name = Layout(_shownPower[i].Name(), 19 * _k, Fore, Font, b.Width - 110 * _k, 1);
             dc.DrawText(name, new Point(b.X + 66 * _k, b.Y + (b.Height - name.Height) / 2));
         }
         dc.Pop(); dc.Pop();
@@ -701,11 +957,13 @@ internal sealed class Home
     private void Click(Point p)
     {
         Input.Use(Device.Mouse);
+        Touch();
+        if (Wake() || _splash is not null) return;
         if (_power is { } power)
         {
             // Повз меню: просто закрити, нічого під ним не натискаючи.
             _power = null;
-            for (int i = 0; i < power.Length; i++) if (PowerBox(i).Contains(p)) { power[i].Run(); break; }
+            for (int i = 0; i < power.Length; i++) if (PowerBox(i).Contains(p)) { RunPower(power[i]); break; }
             Animate();
             return;
         }
@@ -720,15 +978,24 @@ internal sealed class Home
 
     // ---------- рух ----------
 
-    private void Animate() { if (!_animating) { _last = _clock.Elapsed; _animating = true; } _surface?.InvalidateVisual(); }
+    private bool _everyFrame;
+    private void FollowFrames(bool on)
+    {
+        if (on == _everyFrame) return;
+        _everyFrame = on;
+        if (on) CompositionTarget.Rendering += OnFrame; else CompositionTarget.Rendering -= OnFrame;
+    }
+
+    private void Animate() { FollowFrames(true); if (!_animating) { _last = _clock.Elapsed; _animating = true; } _surface?.InvalidateVisual(); }
 
     private void OnFrame(object? sender, EventArgs e)
     {
         if (!_window.IsVisible) return;
         // Тло рухається, лише коли на нього дивляться, і не частіше ніж 30 разів на секунду: у грі воно не забирає нічого.
-        bool drift = Themes.Current.Moves && _window.IsActive;
-        if (!_animating && (!drift || _clock.Elapsed - _drawn < TimeSpan.FromMilliseconds(32))) return;
-        if (!_animating) _last = _drawn;
+        bool drift = (Themes.Current.Moves && _window.IsActive) || _saver;
+        if (!_animating && !drift) return;
+        bool all = _animating;
+        if (!all) _last = _drawn;
         _drawn = _clock.Elapsed;
         double dt = Math.Min((_clock.Elapsed - _last).TotalSeconds, 0.05) * Themes.Current.Speed;
         _last = _clock.Elapsed;
@@ -750,8 +1017,12 @@ internal sealed class Home
         if (_power is not null) _shownPower = _power;
         moving |= Ease.To(ref _powerShown, _power is null ? 0 : 1, dt, 18);
         moving |= Ease.To(ref _messageShown, _message is null ? 0 : 1, dt, 14);
-        _animating = moving || _message is not null;   // поки щось запускається, крутиться кільце
-        _surface.InvalidateVisual();
+        moving |= Ease.To(ref _splashShown, _splash is null ? 0 : 1, dt, 9);
+        moving |= Ease.To(ref _saverShown, _saver ? 1 : 0, dt, _saver ? 2 : 12);
+        _animating = moving || _message is not null || _splash is not null;   // поки щось запускається, крутиться кільце
+        _back.InvalidateVisual();
+        if (all || _animating || _saver) _surface.InvalidateVisual();
+        if (!_animating) FollowFrames(false);
     }
 
     // ---------- малювання ----------
@@ -786,11 +1057,14 @@ internal sealed class Home
         return Place(end - 54 - (_menu.Length - 1 - i) * 66, 26, 54, 54);
     }
 
-    private void Draw(DrawingContext dc)
+    private void DrawBack(DrawingContext dc)
     {
         dc.DrawRectangle(_backdrop, null, new Rect(0, 0, _w, _h));
         DrawArt(dc);
+    }
 
+    private void Draw(DrawingContext dc)
+    {
         if (_turn < 1 && Themes.Current.Transition != "none")
         {
             bool slide = Themes.Current.Transition == "slide";
@@ -814,6 +1088,8 @@ internal sealed class Home
         Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Top.Hints);
         if (_powerShown > 0.01) DrawPower(dc);
         if (_messageShown > 0.01) DrawMessage(dc);
+        if (_splashShown > 0.01 && _splashDrawn is { } starting) DrawSplash(dc, starting);
+        if (_saverShown > 0.01) DrawSaver(dc);
     }
 
     private static void DrawPage(DrawingContext dc, Page page, double opacity, double shift)

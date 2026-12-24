@@ -49,12 +49,12 @@ internal static class Program
         Artwork.Allowed = !args.Contains("--no-downloads");
         _home = new Home(() =>
         [
-            ("\uE708", () => T("Сон", "Sleep"), Sleep),
-            ("\uE777", () => T("Перезапустити", "Restart"), () => Power("/r /t 0")),
-            ("\uE7E8", () => T("Вимкнути", "Shut down"), () => Power("/s /t 0")),
-            ("\uE748", () => T("Змінити користувача", "Switch user"), () => { if (!Native.SwitchUser()) Log.Write("Не вдалося показати екран входу"); }),
-            ("\uF3B1", () => T("Вийти з користувача", "Sign out"), () => Power("/l")),
-            ("\uE8BB", () => T("Закрити PadHome", "Quit PadHome"), () => _app.Shutdown())
+            new("\uE708", () => T("Сон", "Sleep"), Sleep, Sleeps: true),
+            new("\uE777", () => T("Перезапустити", "Restart"), () => Power("/r /t 0"), () => T("Перезапустити ПК?", "Restart the PC?")),
+            new("\uE7E8", () => T("Вимкнути", "Shut down"), () => Power("/s /t 0"), () => T("Вимкнути ПК?", "Shut down the PC?")),
+            new("\uE748", () => T("Змінити користувача", "Switch user"), () => { if (!Native.SwitchUser()) Log.Write("Не вдалося показати екран входу"); }),
+            new("\uF3B1", () => T("Вийти з користувача", "Sign out"), () => Power("/l"), () => T("Вийти з користувача?", "Sign out?")),
+            new("\uE8BB", () => T("Закрити PadHome", "Quit PadHome"), () => _app.Shutdown())
         ]);
         _mouseHint = new Hint(() => [(T("Правий стик", "Right stick"), T("Курсор", "Cursor")), ("R2", T("Натиснути", "Click")), (T("Лівий стик", "Left stick"), T("Гортати", "Scroll")), ("△", T("Клавіатура", "Keyboard")), ("○", "Esc"), ("PS", Native.XboxModeActive == true ? T("Перемикач", "Switcher") : "PadHome")]);
         Native.HomeWindow = _home.Handle;
@@ -131,6 +131,7 @@ internal static class Program
     private static void OnPadState(PadButtons buttons, PadSticks sticks, TimeSpan time)
     {
         bool here = Native.SessionOnScreen;
+        if (here && (buttons != PadButtons.None || Math.Abs(sticks.RightX) > 0.4 || Math.Abs(sticks.RightY) > 0.4)) _home.Touch();
         var send = SystemKeys.Update(buttons, time, () => here && Native.SystemUiInFront());
         if (send.Count > 0) Native.Press([.. send]);
         if (here) MoveCursor(buttons, sticks, time); else MoveCursor(PadButtons.None, default, time);
@@ -171,6 +172,7 @@ internal static class Program
     {
         if (!Native.SessionOnScreen) return;
         Input.Use(Device.Pad);
+        if (_home.InFront && _home.Wake()) return;
         switch (e)
         {
             case PadEvent.PsShort when Native.XboxModeActive == true: if (Native.SystemSwitcherInFront()) Native.TapEscape(); else Native.TapWin(); break;

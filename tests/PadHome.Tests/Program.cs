@@ -328,6 +328,23 @@ Check("sort by size, unknown at the end", Order(GameOrder.Size).StartsWith("Їж
 Check("sort by name ignores case", GameSort.By(pile.Where(g => g.Name[0] < 128), GameOrder.Name, g => g).Select(g => g.Name).SequenceEqual(["anno", "Anno 2", "Doom"]));
 Check("saved order survives, rubbish does not", Enum.GetValues<GameOrder>().All(o => GameSort.Parse(o.ToString(), GameOrder.Name) == o) && new[] { null, "", "7", "Newest" }.All(t => GameSort.Parse(t, GameOrder.Size) == GameOrder.Size));
 
+(string, string)[] places = [("wow", @"C:\Games\WoW"), ("classic", @"C:\Games\WoW\_classic_"), ("anno", @"D:\Steam\common\Anno"), ("none", "")];
+Check("running game by its folder", RunLogic.Owner(@"c:\games\wow\_retail_\Wow.exe", places) == "wow" && RunLogic.Owner(@"C:\Games\WoW\_classic_\WowClassic.exe", places) == "classic" && RunLogic.Owner(@"D:\Steam\common\Anno\bin\anno.exe", places) == "anno");
+Check("a folder with a similar name is not the game", RunLogic.Owner(@"D:\Steam\common\Anno 1800\anno.exe", places) is null && RunLogic.Owner(@"C:\Windows\explorer.exe", places) is null);
+Lang.Use("uk");
+Check("how long a game runs", RunLogic.Worked(TimeSpan.FromSeconds(40)) == "Щойно запущено" && RunLogic.Worked(TimeSpan.FromMinutes(72)) == "Працює 1 год 12 хв" && RunLogic.Worked(TimeSpan.FromMinutes(120)) == "Працює 2 год" && RunLogic.Worked(TimeSpan.FromMinutes(5)) == "Працює 5 хв");
+Check("install folder of a steam game", SteamApp.Parse("\"AppState\" { \"appid\" \"10\" \"name\" \"A\" \"StateFlags\" \"4\" \"installdir\" \"A Game\" }") is { Folder: "A Game", Ready: true });
+static TimeSpan Sec(double s) => TimeSpan.FromSeconds(s);
+var sleep = new SleepAfter();
+Check("sleep: off by default", sleep.Update(Sec(0), false, false) == SleepStep.Off);
+sleep.Set(true);
+Check("sleep: waits for downloads and a pause between them", sleep.Update(Sec(1), true, false) == SleepStep.Waiting && sleep.Update(Sec(2), false, false) == SleepStep.Waiting && sleep.Update(Sec(9), false, false) == SleepStep.Waiting && sleep.Update(Sec(10), true, false) == SleepStep.Waiting && sleep.Update(Sec(11), false, false) == SleepStep.Waiting && sleep.Update(Sec(20.5), false, false) == SleepStep.Waiting);
+Check("sleep: counts down a minute", sleep.Update(Sec(21), false, false) == SleepStep.Countdown && sleep.SecondsLeft == 60 && sleep.Update(Sec(80.5), false, false) == SleepStep.Countdown && sleep.SecondsLeft == 1);
+Check("sleep: a started game stops the countdown", sleep.Update(Sec(80.8), false, true) == SleepStep.Waiting && sleep.Update(Sec(90), false, false) == SleepStep.Waiting && sleep.Update(Sec(101), false, false) == SleepStep.Countdown);
+Check("sleep: once", sleep.Update(Sec(160.5), false, false) == SleepStep.Now && !sleep.On && sleep.Update(Sec(161), false, false) == SleepStep.Off);
+sleep.Set(true); sleep.Update(Sec(200), false, false); sleep.Update(Sec(215), false, false); sleep.Set(false);
+Check("sleep: cancelled", sleep.Update(Sec(400), false, false) == SleepStep.Off);
+
 // Записи, обірвані вимкненням живлення: порожній файл, половина, нулі.
 string safeRoot = Path.Combine(Path.GetTempPath(), "padhome-safe-" + Guid.NewGuid().ToString("N")), safe = Path.Combine(safeRoot, "deep", "a.json");
 var said = new List<string>();

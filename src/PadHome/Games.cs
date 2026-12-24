@@ -43,9 +43,16 @@ internal sealed record Game(string Id, string Name, string Store, Action Launch)
     public InstallState? State { get; set; }
     /// <summary>Чого саме чекаємо від магазину чи користувача; null, якщо нічого.</summary>
     public string? Waiting { get; set; }
+    /// <summary>Де лежить гра: за текою впізнаємо, що вона працює. Порожньо, якщо модуль не знає.</summary>
+    public string Folder { get; init; } = "";
+    /// <summary>Не null, поки гра працює.</summary>
+    public RunInfo? Running { get; set; }
     /// <summary>Вікно магазину, яке з'являється під час запуску й яке варто сховати.</summary>
     public ClientWindow? Client { get; init; }
 }
+
+/// <param name="Since">null, якщо Windows не каже.</param>
+internal sealed record RunInfo(IntPtr Window, int Process, DateTime? Since);
 
 /// <param name="Name">Порожньо, якщо магазин не сказав, чия гра.</param>
 /// <param name="Face">Аватар завантажується так само, як обкладинки.</param>

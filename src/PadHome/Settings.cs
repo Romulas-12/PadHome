@@ -22,6 +22,8 @@ internal sealed class Settings
     /// <summary>Порядок ігор, назва з GameOrder; для кожного екрана свій.</summary>
     public string LibraryOrder { get; set; } = nameof(GameOrder.Recent);
     public string AllOrder { get; set; } = nameof(GameOrder.Name);
+    /// <summary>Через скільки хвилин простою з'являється заставка; нуль: ніколи.</summary>
+    public int SaverMinutes { get; set; } = 10;
 
     public static Settings Current { get; } = Load();
 

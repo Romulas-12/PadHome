@@ -159,7 +159,7 @@ internal sealed class BattleNetStore : IAccountStore
             if (launch is null) continue;
             result.Add(new Game($"{Id}:{p.Uid}", Title(p), Name, launch)
             {
-                Icon = exe is null ? null : Apps.FileIcon(exe),
+                Icon = exe is null ? null : Apps.FileIcon(exe), Folder = Path.GetFullPath(Path.Combine(p.Path, p.Subfolder)).TrimEnd('\\'),
                 CoverHasName = Named(known.Code), FindCover = () => null, CoverAddresses = CoverOf(known.Code),
                 Page = client is null ? null : () => ShowPage(client, p.Uid),
                 // Так само видаляють самі Windows і Battle.net. Чи завжди ця програма перепитує, не знаємо, тому RemoveAsks тут нема.

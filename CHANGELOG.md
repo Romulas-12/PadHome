@@ -2,6 +2,24 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.3
+
+### Українською
+- Запущену гру видно: вона перша в бібліотеці, з кнопками «Продовжити» і «Закрити гру»
+- Перед вимкненням, перезапуском чи виходом PadHome попереджає, що працює гра
+- Сон після завантаження: ПК засне сам, коли все завантажиться; за хвилину до сну будь-яка кнопка скасує
+- Поки гра відкривається, видно її картину
+- Заставка з картинами ваших ігор, коли PadHome довго не торкаються; час і вимикач у «Налаштування» → «Екран»
+- Рухоме тло забирає менше процесора
+
+### English
+- A running game is easy to see: first in the library, with Resume and Close the game
+- Before shutting down, restarting or signing out PadHome warns that a game is running
+- Sleep after downloads: the PC goes to sleep by itself when everything is downloaded; for a minute before that any button cancels it
+- While a game opens you see its art
+- A screen saver with the art of your games when nobody touches PadHome for a while; the time and the switch are in Settings → Screen
+- The moving background uses less of the processor
+
 ## 0.4.2
 
 ### Українською

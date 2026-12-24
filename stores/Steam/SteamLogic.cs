@@ -54,7 +54,8 @@ public sealed class Vdf
 
 /// <param name="Size">Скільки займає на диску.</param>
 /// <param name="Leaving">Steam саме видаляє гру.</param>
-public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlayed, long Size = 0, long Downloaded = 0, long ToDownload = 0, bool Leaving = false)
+/// <param name="Folder">Назва теки в steamapps\common.</param>
+public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlayed, long Size = 0, long Downloaded = 0, long ToDownload = 0, bool Leaving = false, string Folder = "")
 {
     // Спільні компоненти Steam, а не гра.
     private const string Redistributables = "228980";
@@ -65,7 +66,7 @@ public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlaye
         string id = app["appid"].Value ?? "", name = app["name"].Value ?? "";
         return id.Length == 0 || !id.All(char.IsAsciiDigit) || name.Length == 0 || id == Redistributables
             ? null : new SteamApp(id, GameText.CleanName(name), (app["StateFlags"].Number & 4) != 0, app["LastPlayed"].Number,
-                app["SizeOnDisk"].Number, app["BytesDownloaded"].Number, app["BytesToDownload"].Number, (app["StateFlags"].Number & 2048) != 0);
+                app["SizeOnDisk"].Number, app["BytesDownloaded"].Number, app["BytesToDownload"].Number, (app["StateFlags"].Number & 2048) != 0, app["installdir"].Value ?? "");
     }
 }
 

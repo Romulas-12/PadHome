@@ -44,8 +44,18 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
 
     private static GameOrder Order => GameSort.Parse(Settings.Current.LibraryOrder, GameOrder.Recent);
     private bool Sortable => _games.Count > 1;
-    /// <summary>Ті, що встановлюються, завжди перші.</summary>
-    private static List<Game> Sorted(List<Game> games) => [.. games.Where(g => g.State is not null), .. SortMenu.Sort(games.Where(g => g.State is null), Order)];
+    /// <summary>Запущена гра завжди перша, далі ті, що встановлюються.</summary>
+    private static List<Game> Sorted(List<Game> games) => [.. games.Where(g => g.Running is not null), .. games.Where(g => g.Running is null && g.State is not null), .. SortMenu.Sort(games.Where(g => g.Running is null && g.State is null), Order)];
+
+    /// <summary>Вибирає гру в бібліотеці, одразу її головну кнопку.</summary>
+    public void Choose(string id)
+    {
+        int at = _games.FindIndex(g => g.Id == id);
+        if (at < 0 || Modal) return;
+        (_focus, _at["library"]) = ("library", at);
+        if (Stops.Contains("info")) (_from, _focus, _button) = ("library", "info", 0);
+        Unwheel();
+    }
 
     private void Use(GameOrder order)
     {
@@ -271,6 +281,8 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             case Act.Favorite: favorite(game); break;
             case Act.Store: page(game); break;
             case Act.Remove: remove(game); break;
+            case Act.Close: Quit(game); break;
+            case Act.Sleep: ToggleSleep(); break;
             default: play(game); break;
         }
     }
@@ -352,6 +364,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
     {
         if (Going(g) is { Length: > 0 } going) return going;
         string played = GameText.Played(g.LastPlayed, g.Total, DateTime.Now);
+        if (g.Running is { } run) return run.Since is { } since ? RunLogic.Worked(DateTime.Now - since) : T("Запущено", "Running");
         return !g.Installed ? $"{T("Не встановлено", "Not installed")}   ·   {played}" : g.Size > 0 ? $"{played}   ·   {InstallState.Size(g.Size)} {T("на диску", "on disk")}" : played;
     }
 
@@ -374,7 +387,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         var button = ButtonBox(s, 0);
         MainButton(dc, game, button, 34);
         var acts = Acts(game);
-        for (int i = 1; i < acts.Length; i++) RoundButton(dc, ButtonBox(s, i), ActGlyph(game, acts[i]), acts[i] == Act.Favorite && game.Favorite ? Heart : Fore);
+        for (int i = 1; i < acts.Length; i++) RoundButton(dc, ButtonBox(s, i), ActGlyph(game, acts[i]), ActBrush(game, acts[i]));
         // Значок без напису не пояснює себе, тому вибраний або той, що під мишею, має підпис.
         int named = Focused && _focus == "info" ? _button : Hovered is ("button", int over) ? over : 0;
         string label = named > 0 && named < acts.Length ? Caption(game, acts[named]) : "";

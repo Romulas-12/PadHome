@@ -60,6 +60,7 @@ internal sealed class SettingsPage : Page
         new("sound", "\uE767", T("Звук", "Sound"), () => T("Гучність і куди виводити звук", "Volume and where the sound goes"), SoundRows),
         new("bluetooth", "\uE702", "Bluetooth", () => Bluetooth.Status.Length > 0 ? Bluetooth.Status : T("Пристрої, додані у Windows", "Devices added to Windows"), BluetoothRows),
         new("themes", "\uE771", T("Теми", "Themes"), () => T("Виберіть вигляд або додайте свій", "Choose a look or add your own"), () => []),
+        new("screen", "\uE7F4", T("Екран", "Screen"), () => T("Коли PadHome довго ніхто не торкається", "When nobody touches PadHome for a while"), ScreenRows),
         new("stores", "\uE719", T("Магазини", "Stores"), () => T("Підключені магазини", "Connected stores"), () => []),
         new("extras", "\uEA86", T("Розширення", "Extensions"), () => T("Те, що ви додали до PadHome самі", "What you have added to PadHome"), ExtraRows),
         new("language", "\uE774", T("Мова", "Language"), () => T("Мова PadHome", "PadHome language"), LanguageRows),
@@ -187,6 +188,17 @@ internal sealed class SettingsPage : Page
     [
         .. Extensions.All.Select(e => new Row(Extensions.NameOf(e), e.Author, Press: () => Save(s => { if (!s.ExtensionsOff.Remove(e.Id)) s.ExtensionsOff.Add(e.Id); }), On: () => Extensions.IsOn(e))),
         new(T("Додати розширення", "Add an extension"), T("Відкриється тека: покладіть туди розширення або .zip і поверніться", "A folder opens: put the extension or a .zip there and come back"), Press: Extensions.OpenFolder, Button: () => T("Відкрити теку", "Open folder"))
+    ];
+
+    private static string Minutes(int m) => m == 0 ? T("Ніколи", "Never") : $"{m} {T("хв", "min")}";
+    private IEnumerable<Row> ScreenRows() =>
+    [
+        new(T("Заставка", "Screen saver"), T("Картини ваших ігор і годинник, лише на екранах PadHome", "Art of your games and a clock, only over PadHome itself"), Value: () => Minutes(Settings.Current.SaverMinutes), Press: () =>
+        {
+            int[] choices = [0, 5, 10, 20, 30];
+            Open(new(T("Заставка", "Screen saver"), () => T("Через скільки з'являється", "When it appears"),
+                () => choices.Select(m => new Row(Minutes(m), Press: () => { Settings.Current.SaverMinutes = m; Settings.Current.Save(); }, Check: () => Settings.Current.SaverMinutes == m))), Array.IndexOf(choices, Settings.Current.SaverMinutes));
+        })
     ];
 
     private IEnumerable<Row> LanguageRows() => new[] { ("auto", T("Як у Windows", "Same as Windows")), ("uk", "Українська"), ("en", "English") }

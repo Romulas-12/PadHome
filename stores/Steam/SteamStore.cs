@@ -45,7 +45,7 @@ internal sealed class SteamStore : IQuietStore, ISearchStore
                 LastPlayed = last > 0 ? DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime : null,
                 Total = TimeSpan.FromMinutes(stats[app.Id, "Playtime"].Number),
                 Cover = cover, Hero = PadHome.Games.Art(cache, 1920, "library_hero.jpg", "library_header.jpg", "header.jpg"), Logo = PadHome.Games.Art(cache, 640, "logo.png"),
-                Page = () => Show($"steam://store/{app.Id}"), Size = app.Size, Remove = () => Ask($"steam://uninstall/{app.Id}"), RemoveAsks = true
+                Page = () => Show($"steam://store/{app.Id}"), Size = app.Size, Folder = app.Folder.Length > 0 ? Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "common", app.Folder)) : "", Remove = () => Ask($"steam://uninstall/{app.Id}"), RemoveAsks = true
             });
         }
         return result;

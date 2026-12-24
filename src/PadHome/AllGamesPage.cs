@@ -244,6 +244,8 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
             case Act.Favorite: favorite(game); break;
             case Act.Store: page(game); break;
             case Act.Remove: remove(game); break;
+            case Act.Close: Quit(game); break;
+            case Act.Sleep: ToggleSleep(); break;
             default: play(game); break;
         }
     }
@@ -452,7 +454,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         Part(price.Ready ? T("Магазин одразу додасть гру до акаунта", "The store adds the game to your account at once") : price.Soon ? "" : T("Оплата на сторінці магазину", "You pay on the store's page"), 17, Dim, 7);
     }
 
-    private static string Status(Game g) => g.State is not null ? T("Встановлюється", "Installing") : g.Price is not null ? T("Немає в бібліотеці", "Not in the library") : g.Installed ? T("Встановлено", "Installed") : T("Не встановлено", "Not installed");
+    private static string Status(Game g) => g.Running is not null ? T("Запущено", "Running") : g.State is not null ? T("Встановлюється", "Installing") : g.Price is not null ? T("Немає в бібліотеці", "Not in the library") : g.Installed ? T("Встановлено", "Installed") : T("Не встановлено", "Not installed");
 
     private void DrawCard(DrawingContext dc, Game game)
     {
@@ -471,7 +473,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         var button = ButtonBox(0);
         MainButton(dc, game, button, 32);
         var acts = Acts(game);
-        for (int i = 1; i < acts.Length; i++) RoundButton(dc, ButtonBox(i), ActGlyph(game, acts[i]), acts[i] == Act.Favorite && game.Favorite ? Heart : Fore);
+        for (int i = 1; i < acts.Length; i++) RoundButton(dc, ButtonBox(i), ActGlyph(game, acts[i]), ActBrush(game, acts[i]));
         Outline(dc, _outline, _button == 0 ? Math.Min(Round(39), 39 * K) : 39 * K);
         dc.Pop();
     }

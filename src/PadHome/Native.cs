@@ -108,6 +108,10 @@ internal static class Native
     public static bool FillsScreen(IntPtr window) => ClientSize(window) is var (w, h) && w >= GetSystemMetrics(0) && h >= GetSystemMetrics(1);
     /// <summary>Частка ширини екрана, яку займає вікно.</summary>
     public static double WidthOnScreen(IntPtr window) => ClientSize(window).Width / Math.Max(GetSystemMetrics(0), 1);
+    [StructLayout(LayoutKind.Sequential)] private struct LastInputInfo { public int Size; public uint Time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
+    /// <summary>Мітка останнього руху миші чи натискання клавіші. Лише порівнювати з іншою: від часу запуску Windows вона може відставати.</summary>
+    public static uint LastInput { get { var info = new LastInputInfo { Size = 8 }; return GetLastInputInfo(ref info) ? info.Time : 0; } }
     /// <summary>Розмір головного екрана просто зараз; WPF запам'ятовує його й може відставати.</summary>
     public static (int Width, int Height) ScreenPixels => (GetSystemMetrics(0), GetSystemMetrics(1));
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out ClientRect rect);
