@@ -22,11 +22,15 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private string _query = "";
     private string? _store;            // назва магазину; null: усі
     private Zone _zone = Zone.Grid;
-    private int _index, _top;          // _top: 0 пошук, далі магазини
+    private int _index, _top;          // _top: 0 пошук, 1 сортування, далі магазини
     private Game? _open;               // відкрита картка гри
     private int _button;
     private double _scroll, _card;
     private readonly Glide _outline = new();
+    private SortMenu? _menu;
+    private SortMenu Sorting => _menu ??= new(W, H, K, () => TopBox(1), () => Order, Use);
+    private static GameOrder Order => GameSort.Parse(Settings.Current.AllOrder, GameOrder.Name);
+    public override bool Modal => Sorting.IsOpen;
     /// <summary>Набирають на екранній клавіатурі: стик рухає курсор, а кнопки геймпада йдуть йому, не екрану. Читає й потік геймпада.</summary>
     public static bool Typing => _typing;
     private static volatile bool _typing;
@@ -36,28 +40,38 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     // Рахуються раз на зміну списку чи пошуку, а не щокадру: під час гортання на кадр є лише кілька мілісекунд.
     private string[] _stores = [], _chips = [];
     private double[] _widths = [];
-    private int Tops => Empty ? 0 : _stores.Length > 1 ? 2 + _stores.Length : 1;
+    private int Tops => Empty ? 0 : _stores.Length > 1 ? 3 + _stores.Length : 2;
     private int Count => Empty ? SignedOut.Length : _items.Count;
     private Game? Chosen => Empty ? null : _open ?? _items.ElementAtOrDefault(_index);
 
     public override Game? Backdrop => null;
-    public override object Selection => (_zone, _index, _top, _open?.Id, _button);
+    public override object Selection => (_zone, _index, _top, _open?.Id, _button, Sorting.Selection);
     public override (string, string)[] Hints =>
-        _typing ? [("○", T("Сховати клавіатуру", "Hide the keyboard"))]
+        Modal ? SortMenu.Hints
+        : _typing ? [("○", T("Сховати клавіатуру", "Hide the keyboard"))]
         : _open is { } o ? [.. Caption(o, Acts(o).ElementAtOrDefault(_button)) is { Length: > 0 } does ? [("✕", does)] : Array.Empty<(string, string)>(), ("○", T("Назад", "Back"))]
         : Empty ? [("✕", T("Увійти", "Sign in")), ("○", T("Назад", "Back"))]
-        : [("✕", T("Відкрити", "Open")), .. Chosen is { Price: null } c && _zone == Zone.Grid ? [("□", c.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"))] : Array.Empty<(string, string)>(),
+        : [("✕", _zone == Zone.Top && _top == 1 ? T("Сортування", "Sorting") : T("Відкрити", "Open")), .. Chosen is { Price: null } c && _zone == Zone.Grid ? [("□", c.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"))] : Array.Empty<(string, string)>(),
             ("△", T("Пошук", "Search")), ("○", _query.Length > 0 ? T("Очистити пошук", "Clear the search") : T("Назад", "Back"))];
 
     public void Fill(List<Game> games)
     {
         var chosen = _items.ElementAtOrDefault(_index)?.Id;
-        _all = [.. games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
-        _stores = [.. _all.Select(g => g.Store).Distinct()];
+        _all = SortMenu.Sort(games, Order);
+        _stores = [.. games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).Select(g => g.Store).Distinct()];   // від порядку ігор не залежить
         if (_store is not null && !_stores.Contains(_store)) _store = null;
         if (_open is { } open) _open = _all.Concat(_found).FirstOrDefault(g => g.Id == open.Id);
         if (_open is { } still) _button = Math.Min(_button, Acts(still).Length - 1);
         Filter(chosen);
+    }
+
+    private void Use(GameOrder order)
+    {
+        Settings.Current.AllOrder = order.ToString();
+        Settings.Current.Save();
+        _all = SortMenu.Sort(_all, order);
+        Unwheel();
+        Filter();
     }
 
     private void Filter(string? keep = null)
@@ -67,7 +81,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         _shown = [.. found.Where(g => _store is null || g.Store == _store)];
         var known = _all.Select(g => g.Id).ToHashSet();
         _items = [.. _shown, .. _found.Where(g => !known.Contains(g.Id) && (_store is null || g.Store == _store))];
-        _chips = ["", $"{T("Усі", "All")} {found.Count}", .. _stores.Select(s => $"{s} {found.Count(g => g.Store == s)}")];
+        _chips = ["", "", $"{T("Усі", "All")} {found.Count}", .. _stores.Select(s => $"{s} {found.Count(g => g.Store == s)}")];
         _widths = [.. _chips.Select(c => Layout(c, 17 * K, Fore, Font, 0, 1).Width + 44 * K)];
         _index = Math.Max(keep is null ? 0 : _items.FindIndex(g => g.Id == keep), 0);
         _top = Math.Clamp(_top, 0, Math.Max(Tops - 1, 0));
@@ -78,19 +92,19 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private bool _writing;
 
     public override void Enter() { _writing = false; (_query, _store, _zone, _open, _scroll) = ("", null, Zone.Grid, null, 0); Filter(); Accounts.RefreshOld(TimeSpan.FromMinutes(10)); }
-    public override void Exit() { StopTyping(); Forget(); }
+    public override void Exit() { StopTyping(); Forget(); Sorting.Close(); }
 
     // ---------- пошук ----------
 
     public override void Text(string text)
     {
-        if (Empty || _open is not null) return;
+        if (Empty || Modal || _open is not null) return;
         var clean = string.Concat(text.Where(c => !char.IsControl(c)));
         if (clean.Length == 0 || (_query.Length == 0 && clean == " ") || _query.Length + clean.Length > 60) return;
         Search(_query + clean);
     }
 
-    public override void Backspace() { if (_query.Length > 0 && _open is null) Search(_query[..^1]); }
+    public override void Backspace() { if (_query.Length > 0 && _open is null && !Modal) Search(_query[..^1]); }
 
     private void Search(string query)
     {
@@ -160,6 +174,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     public override Leave Do(PadEvent e)
     {
         if (_typing) { if (e == PadEvent.Back) StopTyping(); return Leave.Stay; }
+        if (Modal) { Sorting.Do(e); return Leave.Stay; }
         if (_open is { } open)
         {
             switch (e)
@@ -201,7 +216,8 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     {
         if (i == 0) { StartTyping(); return; }
         _writing = false;
-        _store = i == 1 ? null : _stores[i - 2];
+        if (i == 1) { Sorting.Open(); return; }
+        _store = i == 2 ? null : _stores[i - 3];
         Unwheel();
         Filter();
     }
@@ -225,6 +241,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
 
     public override Hover? Under(Point p)
     {
+        if (Modal) return Sorting.Under(p);
         if (_open is { } open)
         {
             for (int i = 0; i < Acts(open).Length; i++) if (ButtonBox(i).Contains(p)) return new(("button", i), ButtonBox(i), 39 * K);
@@ -239,6 +256,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
 
     public override Leave Click(Point p)
     {
+        if (Modal) { Sorting.Click(p); return Leave.Stay; }
         if (_open is { } open)
         {
             for (int i = 0; i < Acts(open).Length; i++) if (ButtonBox(i).Contains(p)) { _button = i; Press(open, i); return Leave.Stay; }
@@ -270,6 +288,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     {
         double y = SideMenu ? 70 : 108;
         if (i == 0) return Place(Left + 340, y, 480, 50);
+        if (i == 1) return Place(Left + 834, y + 2, 46, 46);
         // Магазини стоять праворуч, один за одним.
         double right = 1500 * K;
         for (int j = Tops - 1; j > i; j--) right -= _widths[j] + 12 * K;
@@ -302,11 +321,11 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
 
     protected override (double At, double End) Scrolled => (_scroll, Empty || Count == 0 ? 0 : Math.Max(Spot(Count - 1).Bottom - Visible * K, 0));
     private double TargetScroll() => ScrollTo(_zone == Zone.Top ? 0 : Math.Clamp(Empty || Count == 0 ? 0 : Spot(_index).Y - (GridTop + 180) * K, 0, Scrolled.End));
-    public override void Wheel(Point p, double by) { if (_open is null) base.Wheel(p, by); }
+    public override void Wheel(Point p, double by) { if (_open is null && !Modal) base.Wheel(p, by); }
 
     public override bool Step(double dt)
     {
-        bool moving = Slide(ref _scroll, TargetScroll(), dt) | Ease.To(ref _card, _open is null ? 0 : 1, dt, 18);
+        bool moving = Slide(ref _scroll, TargetScroll(), dt) | Ease.To(ref _card, _open is null ? 0 : 1, dt, 18) | Sorting.Step(dt);
         var target = _open is not null ? ButtonBox(_button) : _zone == Zone.Top && Tops > 0 ? TopBox(_top) : Count > 0 ? Box(_index) : default;
         return moving | _outline.Step(target, Focused && !_typing && target != default, dt);
     }
@@ -367,7 +386,8 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         for (int i = 0; i < Tops; i++)
         {
             var b = TopBox(i);
-            bool used = i > 0 && _store == (i == 1 ? null : _stores[i - 2]);
+            if (i == 1) { Sorting.DrawButton(dc); continue; }
+            bool used = i > 0 && _store == (i == 2 ? null : _stores[i - 3]);
             dc.DrawRoundedRectangle(used ? ButtonFill : PanelGlass, used ? null : new Pen(i == 0 && _writing ? Line : Dim, (i == 0 && _writing ? 3 : 1.2) * K), b, b.Height / 2, b.Height / 2);
             if (i > 0) { Write(dc, _chips[i], b.X + b.Width / 2, b.Y + 9 * K, 17 * K, used ? ButtonInk : Fore, Font, center: true); continue; }
             Write(dc, "\uE721", b.X + 22 * K, b.Y + 15 * K, 20 * K, Dim, Glyphs);
@@ -385,12 +405,27 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     /// <summary>Назва вибраної гри внизу праворуч: на обкладинці її не завжди видно. Малює головний екран поверх затемнення.</summary>
     public override void DrawOver(DrawingContext dc)
     {
-        if (_open is not null || _zone != Zone.Grid || Chosen is not { } g) return;
+        if (Modal || !Empty) DrawSorting(dc);
+        if (Modal || _open is not null || _zone != Zone.Grid || Chosen is not { } g) return;
         var about = Layout($"{From(g)} · {Status(g)}", 17 * K, Dim, Font, 0, 1);
         var name = Layout(g.Name, 22 * K, Fore, Font, 520 * K, 1);
         dc.DrawText(about, new Point(1500 * K - about.Width, 857 * K));
         dc.DrawText(name, new Point(1500 * K - about.Width - 14 * K - name.Width, 852 * K));
     }
+
+    private void DrawSorting(DrawingContext dc)
+    {
+        if (!Modal && _open is null && (Hovered is ("top", 1) || (Focused && _zone == Zone.Top && _top == 1)))
+        {
+            var at = TopBox(1);
+            var label = Layout(Sorting.Label, 17 * K, White, Font, 0, 1);
+            var pill = new Rect(at.X + (at.Width - label.Width) / 2 - 14 * K, at.Bottom + 9 * K, label.Width + 28 * K, 32 * K);
+            dc.DrawRoundedRectangle(LabelBack, null, pill, 16 * K, 16 * K);
+            dc.DrawText(label, new Point(pill.X + 14 * K, pill.Y + (pill.Height - label.Height) / 2));
+        }
+        Sorting.Draw(dc, Hovered);
+    }
+    private static readonly Brush LabelBack = Frozen(new SolidColorBrush(Color.FromArgb(0xE0, 0x0D, 0x11, 0x16)));
 
     private Game? _last;   // картка ще гасне, коли гру вже закрито
 

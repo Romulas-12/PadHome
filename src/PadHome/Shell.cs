@@ -110,15 +110,11 @@ internal static class Apps
         finally { ReleaseDC(IntPtr.Zero, dc); DeleteObject(bitmap); }
     }
 
-    public static HashSet<string> Pinned()
-    {
-        try { return JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(PinnedFile)) ?? []; }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return []; }
-    }
+    public static HashSet<string> Pinned() => SafeFile.Read<HashSet<string>>(PinnedFile, Log.Write) ?? [];
 
     public static void SavePinned(HashSet<string> ids)
     {
-        try { Directory.CreateDirectory(Path.GetDirectoryName(PinnedFile)!); File.WriteAllText(PinnedFile, JsonSerializer.Serialize(ids)); }
+        try { SafeFile.Write(PinnedFile, ids); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Закріплені не збережено: {ex.Message}"); }
     }
 }

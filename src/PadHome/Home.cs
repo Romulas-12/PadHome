@@ -575,7 +575,7 @@ internal sealed class Home
             (_hover, _over) = (-1, null);
             return;
         }
-        int menu = _confirm.IsOpen ? -1 : Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(p));
+        int menu = _confirm.IsOpen || Current.Modal ? -1 : Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(p));
         var over = menu >= 0 ? null : Top.Under(p);
         bool moved = menu != _hover || !Equals(over?.Id, _over?.Id);
         if (moved && (menu >= 0 || over is not null)) Sounds.Move();
@@ -632,7 +632,7 @@ internal sealed class Home
     {
         if (_power is not null) { DoPower(e); Animate(); return; }
         if (_confirm.IsOpen) { _confirm.Do(e); Animate(); return; }
-        if (e is PadEvent.PageLeft or PadEvent.PageRight) Go(e == PadEvent.PageLeft ? PageId.Home : PageId.Apps);
+        if (e is PadEvent.PageLeft or PadEvent.PageRight && !Current.Modal) Go(e == PadEvent.PageLeft ? PageId.Home : PageId.Apps);
         else if (_inMenu) DoMenu(e);
         else
         {
@@ -675,6 +675,7 @@ internal sealed class Home
             return;
         }
         if (_confirm.IsOpen) { _confirm.Click(p); _confirm.Hovered = null; Animate(); return; }
+        if (Current.Modal) { Current.Click(p); Current.Hovered = null; Animate(); return; }
         for (int i = 0; i < _menu.Length; i++) if (MenuBox(i).Contains(p)) { Open(_menu[i]); Animate(); return; }
         if (Side ? p.X < 86 * _k : p.Y < 96 * _k) return;
         _inMenu = false;

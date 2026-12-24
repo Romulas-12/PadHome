@@ -35,6 +35,8 @@ Remove-Item -LiteralPath $config
 
 dotnet publish (Join-Path $root 'src\PadHome') -c Release -o $Out --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'Збірка не вдалася' }
+$built = (Get-Item -LiteralPath (Join-Path $Out 'PadHome.dll')).VersionInfo.FileVersion
+if ($built -ne $version) { throw "У файлі версія $built, а не ${version}. PadHome не бачила б оновлень" }
 foreach ($store in Get-ChildItem (Join-Path $root 'stores') -Directory) {
     dotnet build $store.FullName -c Release --nologo -v quiet
     if ($LASTEXITCODE -ne 0) { throw "Модуль $($store.Name) не зібрався" }

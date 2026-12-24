@@ -2,6 +2,24 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.1
+
+### Українською
+- Сортування бібліотеки й усіх ігор: останні, за назвою, за часом гри, за розміром на диску. Вибір запам'ятовується для кожного екрана окремо
+- Налаштування, улюблені, закріплені програми й час гри більше не губляться, якщо під час збереження зникло живлення: PadHome повертає їх із попередньої копії
+- Виправлено: версія 0.4.0 не бачила нових оновлень, тому її треба один раз оновити вручну
+- Гра, вибрана в бібліотеці, виділяється і в улюблених, а назва й кнопки не рухаються, коли гра та сама
+- Більший відступ між кнопками гри й бібліотекою
+- Вихід з акаунта магазину стирає список ігор разом з усіма копіями
+
+### English
+- Sorting of the library and of all games: recent, by name, by play time, by size on disk. Each screen remembers its own choice
+- Settings, favourites, pinned apps and play times are no longer lost when the power goes out while they are being saved: PadHome restores them from the previous copy
+- Fixed: version 0.4.0 did not see new updates, so it has to be updated by hand once
+- A game chosen in the library is marked in the favourites too, and its name and buttons stay still when the game is the same
+- More space between the buttons of the game and the library
+- Signing out of a store erases the list of games with all its copies
+
 ## 0.4.0
 
 ### Українською

@@ -317,5 +317,49 @@ Check("blizzard title numbers are codes", BattleNetAccount.Code(5730135) == "WoW
 Check("battle.net games without repeats", BattleNetAccount.Games("""{"gameAccounts":[{"titleId":5730135,"localizedGameName":"World of Warcraft®"},{"titleId":5730135,"localizedGameName":"World of Warcraft"},{"titleId":21298,"localizedGameName":"StarCraft II"},{"titleId":"x"},{"titleId":17459},7]}""")!.SequenceEqual([("WoW", "World of Warcraft"), ("S2", "StarCraft II")]));
 Check("battle.net answer without a list", new[] { "", "[]", "{}", "<html>", """{"gameAccounts":5}""" }.All(j => BattleNetAccount.Games(j) is null && !BattleNetAccount.SignedIn(j)) && BattleNetAccount.SignedIn("""{"authenticated":true}""") && !BattleNetAccount.SignedIn("""{"authenticated":"true"}"""));
 
+(string Name, DateTime? Last, TimeSpan Total, long Size)[] pile =
+[
+    ("Відьмак", new DateTime(2026, 1, 5), TimeSpan.FromHours(3), 50), ("anno", null, default, 0), ("Doom", new DateTime(2026, 3, 1), TimeSpan.FromHours(90), 0), ("Anno 2", null, default, 0), ("Їжак", new DateTime(2025, 1, 1), TimeSpan.FromHours(3), 70)
+];
+string Order(GameOrder order) => string.Join('|', GameSort.By(pile, order, g => g).Select(g => g.Name));
+Check("sort by last played, never played at the end", Order(GameOrder.Recent) == "Doom|Відьмак|Їжак|anno|Anno 2");
+Check("sort by time, equal ones by name", Order(GameOrder.Time) == "Doom|Відьмак|Їжак|anno|Anno 2");
+Check("sort by size, unknown at the end", Order(GameOrder.Size).StartsWith("Їжак|Відьмак|anno|Anno 2|"));
+Check("sort by name ignores case", GameSort.By(pile.Where(g => g.Name[0] < 128), GameOrder.Name, g => g).Select(g => g.Name).SequenceEqual(["anno", "Anno 2", "Doom"]));
+Check("saved order survives, rubbish does not", Enum.GetValues<GameOrder>().All(o => GameSort.Parse(o.ToString(), GameOrder.Name) == o) && new[] { null, "", "7", "Newest" }.All(t => GameSort.Parse(t, GameOrder.Size) == GameOrder.Size));
+
+// Записи, обірвані вимкненням живлення: порожній файл, половина, нулі.
+string safeRoot = Path.Combine(Path.GetTempPath(), "padhome-safe-" + Guid.NewGuid().ToString("N")), safe = Path.Combine(safeRoot, "deep", "a.json");
+var said = new List<string>();
+string? ReadSafe() => SafeFile.Read<List<string>>(safe, said.Add) is { } list ? string.Join(',', list) : null;
+Check("safe file: nothing yet, nothing to report", ReadSafe() is null && said.Count == 0);
+SafeFile.Write(safe, new List<string> { "1" });
+Check("safe file: first write has no copy", ReadSafe() == "1" && !File.Exists(safe + ".bak"));
+SafeFile.Write(safe, new List<string> { "1", "2" });
+Check("safe file: the previous one stays as a copy", ReadSafe() == "1,2" && File.ReadAllText(safe + ".bak") == "[\"1\"]" && !File.Exists(safe + ".tmp") && said.Count == 0);
+foreach (var (name, broken) in new[] { ("empty", ""), ("half", "[\"1\",\"2"), ("zeros", new string('\0', 40)), ("null", "null") })
+{
+    said.Clear();
+    File.WriteAllText(safe, broken);
+    Check($"safe file: {name} is replaced by the copy", ReadSafe() == "1" && File.ReadAllText(safe + ".bad") == broken && said.Count == 2);
+    SafeFile.Write(safe, new List<string> { "3" });
+    Check($"safe file: {name} never becomes the copy", ReadSafe() == "3" && File.ReadAllText(safe + ".bak") == "[\"1\"]");
+}
+File.WriteAllText(safe + ".tmp", "[\"9");
+Check("safe file: an unfinished write is ignored", ReadSafe() == "3");
+using (new FileStream(safe, FileMode.Open, FileAccess.Read, FileShare.None))
+{
+    bool denied = false;
+    try { SafeFile.Write(safe, new List<string> { "4" }); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { denied = true; }
+    Check("safe file: a busy file is not thrown away", denied && ReadSafe() == "1" && File.Exists(safe));
+}
+Check("safe file: whole after a denied write", ReadSafe() == "3");
+File.WriteAllText(safe, ""); File.WriteAllText(safe + ".bak", "");
+Check("safe file: both broken", ReadSafe() is null);
+SafeFile.Write(safe, new List<string> { "5" });
+SafeFile.Delete(safe);
+Check("safe file: deleted with every copy", Directory.GetFiles(Path.GetDirectoryName(safe)!).Length == 0);
+Directory.Delete(safeRoot, true);
+
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

@@ -36,14 +36,12 @@ internal static class Accounts
     public static State Of(IStore store)
     {
         if (States.TryGetValue(store.Id, out var state)) return state;
-        try { state = JsonSerializer.Deserialize<State>(File.ReadAllText(FileOf(store))); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { }
-        return States[store.Id] = state ?? new();
+        return States[store.Id] = SafeFile.Read<State>(FileOf(store), Log.Write) ?? new();
     }
 
     private static void Save(IStore store)
     {
-        try { Directory.CreateDirectory(Folder(store)); File.WriteAllText(FileOf(store), JsonSerializer.Serialize(Of(store))); }
+        try { SafeFile.Write(FileOf(store), Of(store)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"{store.Name}, список ігор не збережено: {ex.Message}"); }
     }
 
@@ -87,7 +85,7 @@ internal static class Accounts
         try
         {
             using (var browser = await Browser.Open(Profile(store))) await browser.Web.Profile.ClearBrowsingDataAsync();
-            File.Delete(FileOf(store));
+            SafeFile.Delete(FileOf(store));
             if (Directory.Exists(Covers.Folder(store.Id))) Directory.Delete(Covers.Folder(store.Id), true);
             Log.Write($"{store.Name}: вихід");
         }

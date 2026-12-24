@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 
 namespace PadHome;
 
@@ -20,18 +19,17 @@ internal sealed class Settings
     public List<string> CursorOn { get; set; } = [];
     public List<string> CursorOff { get; set; } = [];
     public List<string> Favorites { get; set; } = [];
+    /// <summary>Порядок ігор, назва з GameOrder; для кожного екрана свій.</summary>
+    public string LibraryOrder { get; set; } = nameof(GameOrder.Recent);
+    public string AllOrder { get; set; } = nameof(GameOrder.Name);
 
     public static Settings Current { get; } = Load();
 
-    private static Settings Load()
-    {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
-    }
+    private static Settings Load() => SafeFile.Read<Settings>(FilePath, Log.Write) ?? new();
 
     public void Save()
     {
-        try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!); File.WriteAllText(FilePath, JsonSerializer.Serialize(this)); }
+        try { SafeFile.Write(FilePath, this); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Налаштування не збережено: {ex.Message}"); }
     }
 }

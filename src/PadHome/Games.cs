@@ -121,15 +121,11 @@ internal static class Games
         game.LastPlayed = DateTime.Now;
         var played = Played();
         played[game.Id] = DateTime.Now;
-        try { Directory.CreateDirectory(Path.GetDirectoryName(PlayedFile)!); File.WriteAllText(PlayedFile, JsonSerializer.Serialize(played)); }
+        try { SafeFile.Write(PlayedFile, played); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Час гри не збережено: {ex.Message}"); }
     }
 
-    private static Dictionary<string, DateTime> Played()
-    {
-        try { return JsonSerializer.Deserialize<Dictionary<string, DateTime>>(File.ReadAllText(PlayedFile)) ?? []; }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return []; }
-    }
+    private static Dictionary<string, DateTime> Played() => SafeFile.Read<Dictionary<string, DateTime>>(PlayedFile, Log.Write) ?? [];
 
     public static ImageSource? Art(string folder, int width, params string[] names)
     {

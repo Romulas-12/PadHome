@@ -33,6 +33,8 @@ internal abstract class Page(double width, double height, double k)
     public virtual Game? Backdrop => null;
     /// <summary>Наскільки чітка картина гри в тлі: 1 чітка, 0 лише кольорова тінь.</summary>
     public virtual double Clarity => 0;
+    /// <summary>Поверх екрана відкрито список: кнопки, миша й вкладки належать лише йому.</summary>
+    public virtual bool Modal => false;
     public virtual void Enter() { }
     public virtual void Exit() { }
     /// <summary>Що зараз вибрано: коли значення змінюється від стрілок, лунає клік.</summary>
