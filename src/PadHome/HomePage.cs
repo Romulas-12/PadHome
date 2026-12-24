@@ -398,7 +398,15 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             var name = Layout(game.Name, 50 * K, Fore, Font, 1000 * K, 1);
             dc.DrawText(name, new Point(Left * K, bottom - name.Height));
         }
-        Write(dc, $"{From(game)}   ·   {About(game)}", Left * K, y + 142 * K, 19 * K, Fore, Font);
+        var about = Layout($"{From(game)}   ·   {About(game)}", 19 * K, Fore, Font, 0, 1);
+        dc.DrawText(about, new Point(Left * K, y + 142 * K));
+        if (Settings.Current.HdrGames.Contains(game.Id))
+        {
+            var hdr = Layout("HDR", 14 * K, Fore, Font, 0, 1);
+            var badge = new Rect(Left * K + about.Width + 20 * K, y + 142 * K + (about.Height - 24 * K) / 2, hdr.Width + 16 * K, 24 * K);
+            dc.DrawRoundedRectangle(null, new Pen(Fore, 1.5 * K), badge, 6 * K, 6 * K);
+            dc.DrawText(hdr, new Point(badge.X + 8 * K, badge.Y + (badge.Height - hdr.Height) / 2));
+        }
         var button = ButtonBox(s, 0);
         MainButton(dc, game, button, 34);
         var acts = Acts(game);

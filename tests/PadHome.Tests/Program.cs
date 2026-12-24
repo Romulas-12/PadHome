@@ -345,6 +345,10 @@ Check("sleep: once", sleep.Update(Sec(160.5), false, false) == SleepStep.Now && 
 sleep.Set(true); sleep.Update(Sec(200), false, false); sleep.Update(Sec(215), false, false); sleep.Set(false);
 Check("sleep: cancelled", sleep.Update(Sec(400), false, false) == SleepStep.Off);
 
+var hdr = new HdrWatch();
+Check("hdr stays while a game runs or restarts itself", !hdr.Off(Sec(0), true) && !hdr.Off(Sec(10), false) && !hdr.Off(Sec(17), false) && !hdr.Off(Sec(17.5), true) && !hdr.Off(Sec(20), false) && !hdr.Off(Sec(27.9), false));
+Check("hdr goes off once after the game", hdr.Off(Sec(28), false) && !hdr.Off(Sec(28.5), false));
+
 // Файл досягнень Steam: лічильник 59 має біти 0 і 3, лічильник 2 лише число.
 static byte[] Kv(params object[] parts) { using var m = new MemoryStream(); foreach (var p in parts) { if (p is byte b) m.WriteByte(b); else if (p is int n) m.Write(BitConverter.GetBytes(n)); else { m.Write(System.Text.Encoding.UTF8.GetBytes((string)p)); m.WriteByte(0); } } return m.ToArray(); }
 const byte Sub = 0, Num = 2, End = 8;

@@ -60,7 +60,7 @@ internal sealed class SettingsPage : Page
         new("sound", "\uE767", T("Звук", "Sound"), () => T("Гучність і куди виводити звук", "Volume and where the sound goes"), SoundRows),
         new("bluetooth", "\uE702", "Bluetooth", () => Bluetooth.Status.Length > 0 ? Bluetooth.Status : T("Пристрої, додані у Windows", "Devices added to Windows"), BluetoothRows),
         new("themes", "\uE771", T("Теми", "Themes"), () => T("Виберіть вигляд або додайте свій", "Choose a look or add your own"), () => []),
-        new("screen", "\uE7F4", T("Екран", "Screen"), () => T("Коли PadHome довго ніхто не торкається", "When nobody touches PadHome for a while"), ScreenRows),
+        new("screen", "\uE7F4", T("Екран", "Screen"), () => T("Заставка й HDR", "Screen saver and HDR"), ScreenRows),
         new("stores", "\uE719", T("Магазини", "Stores"), () => T("Підключені магазини", "Connected stores"), () => []),
         new("extras", "\uEA86", T("Розширення", "Extensions"), () => T("Те, що ви додали до PadHome самі", "What you have added to PadHome"), ExtraRows),
         new("language", "\uE774", T("Мова", "Language"), () => T("Мова PadHome", "PadHome language"), LanguageRows),
@@ -190,6 +190,21 @@ internal sealed class SettingsPage : Page
         new(T("Додати розширення", "Add an extension"), T("Відкриється тека: покладіть туди розширення або .zip і поверніться", "A folder opens: put the extension or a .zip there and come back"), Press: Extensions.OpenFolder, Button: () => T("Відкрити теку", "Open folder"))
     ];
 
+    /// <summary>Встановлені ігри, за назвою.</summary>
+    public Func<IReadOnlyList<Game>> Library { get; set; } = () => [];
+
+    private static string CountOf(int n) => n == 0 ? T("Вимкнено", "Off") : T(n % 10 == 1 && n % 100 != 11 ? $"{n} гра" : n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14 ? $"{n} гри" : $"{n} ігор", n == 1 ? "1 game" : $"{n} games");
+
+    /// <summary>Лише коли екран уміє HDR.</summary>
+    private IEnumerable<Row> HdrRows()
+    {
+        if (Hdr.State() is not { } on) yield break;
+        yield return new(T("HDR під час гри", "HDR while playing"), T("PadHome вмикає HDR перед грою й вимикає після неї", "PadHome turns HDR on before a game and off after it"), Value: () => CountOf(Library().Count(g => Settings.Current.HdrGames.Contains(g.Id))), Press: () =>
+            Open(new(T("HDR під час гри", "HDR while playing"), () => T("Увімкніть для ігор, що підтримують HDR", "Turn it on for games that support HDR"), () => Library().Select(g => new Row(g.Name, g.Store,
+                Press: () => { var list = Settings.Current.HdrGames; if (!list.Remove(g.Id)) list.Add(g.Id); Settings.Current.Save(); }, On: () => Settings.Current.HdrGames.Contains(g.Id))))));
+        yield return new(T("HDR у Windows", "HDR in Windows"), on ? T("Зараз увімкнено. Яскравість, автоматичний HDR", "On now. Brightness, Auto HDR") : T("Зараз вимкнено. Яскравість, автоматичний HDR", "Off now. Brightness, Auto HDR"), Press: () => Games.Open("ms-settings:display-hdr"), Button: () => T("Відкрити", "Open"));
+    }
+
     private static string Minutes(int m) => m == 0 ? T("Ніколи", "Never") : $"{m} {T("хв", "min")}";
     private IEnumerable<Row> ScreenRows() =>
     [
@@ -198,7 +213,8 @@ internal sealed class SettingsPage : Page
             int[] choices = [0, 5, 10, 20, 30];
             Open(new(T("Заставка", "Screen saver"), () => T("Через скільки з'являється", "When it appears"),
                 () => choices.Select(m => new Row(Minutes(m), Press: () => { Settings.Current.SaverMinutes = m; Settings.Current.Save(); }, Check: () => Settings.Current.SaverMinutes == m))), Array.IndexOf(choices, Settings.Current.SaverMinutes));
-        })
+        }),
+        .. HdrRows()
     ];
 
     private IEnumerable<Row> LanguageRows() => new[] { ("auto", T("Як у Windows", "Same as Windows")), ("uk", "Українська"), ("en", "English") }

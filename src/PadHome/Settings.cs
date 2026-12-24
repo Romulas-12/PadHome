@@ -24,6 +24,10 @@ internal sealed class Settings
     public string AllOrder { get; set; } = nameof(GameOrder.Name);
     /// <summary>Через скільки хвилин простою з'являється заставка; нуль: ніколи.</summary>
     public int SaverMinutes { get; set; } = 10;
+    /// <summary>Ігри, для яких вмикати HDR.</summary>
+    public List<string> HdrGames { get; set; } = [];
+    /// <summary>HDR зараз увімкнув PadHome. Записуємо, щоб повернути й тоді, коли PadHome закрився посеред гри.</summary>
+    public bool HdrIsOurs { get; set; }
 
     public static Settings Current { get; } = Load();
 

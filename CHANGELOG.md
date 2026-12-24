@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.6
+
+### Українською
+- HDR під час гри: PadHome вмикає його перед вибраними іграми й вимикає після них. Ігри вибираються в «Налаштування» → «Екран», якщо екран підтримує HDR
+
+### English
+- HDR while playing: PadHome turns it on before the games you choose and off after them. Choose the games in Settings → Screen, if the display supports HDR
+
 ## 0.4.5
 
 ### Українською

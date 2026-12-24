@@ -86,6 +86,7 @@ internal sealed class Home
         Achievements.Changed += () => { _awards.Read(); Animate(); };
 
         foreach (var page in _pages.Values) (page.Quit, page.ToggleSleep) = (AskQuit, ToggleSleep);
+        _settings.Library = () => [.. _games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
         BuildMenu();
 
         _back = new Surface(DrawBack);
@@ -322,7 +323,7 @@ internal sealed class Home
         Ready(_games);
     }
 
-    private void Play(Game game)
+    private async void Play(Game game)
     {
         if (game.Running is { } running) { Native.BringToFront(running.Window); return; }
         if (game.Price is { Ready: false })
@@ -342,18 +343,60 @@ internal sealed class Home
         _starting = game.Id;
         try
         {
+            if (WantsHdr(game.Id))
+            {
+                Splash(game);
+                if (!await HdrOn()) return;
+            }
             Games.Start(game);
             if (game.Client is { } window) Cover(game.Name, window);
-            if (game.Folder.Length > 0) (_splash, _splashDrawn, _splashSince, _splashSeen) = (game, game, _clock.Elapsed, null);
-            else Say($"{T("Запускаю", "Starting")}: {game.Name}", 90);   // не дізнаємося, коли гра відкрилася
+            if (game.Folder.Length > 0) Splash(game);
+            else { _splash = null; Say($"{T("Запускаю", "Starting")}: {game.Name}", 90); }   // не дізнаємося, коли гра відкрилася
             Ready([.. _games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.FileNotFoundException)
         {
             _starting = null;
+            _splash = null;
             Log.Write($"{game.Name} не запустилась: {ex.Message}");
             Say($"{game.Name}: {T("не вдалося запустити", "could not start")}", 5);
         }
+    }
+
+    private void Splash(Game game) { (_splash, _splashDrawn, _splashSince, _splashSeen) = (game, game, _clock.Elapsed, null); Animate(); }
+
+    // ---------- HDR під час гри ----------
+
+    private readonly HdrWatch _hdr = new();
+    private bool _switching;
+    private static bool WantsHdr(string id) => Settings.Current.HdrGames.Contains(id);
+
+    /// <summary>Вмикає HDR, якщо він вимкнений, і дає екрану мить, щоб перемкнутися: інакше гра може його не помітити.</summary>
+    /// <returns>false, якщо запуск уже почато іншим натисканням.</returns>
+    private async Task<bool> HdrOn()
+    {
+        if (_switching) return false;
+        _switching = true;
+        try
+        {
+            if (await Task.Run(Hdr.State) != false) return true;   // уже ввімкнений або екран не вміє
+            (Settings.Current.HdrIsOurs, bool done) = (true, false);
+            Settings.Current.Save();   // спершу запис: повернути треба, навіть якщо PadHome зараз закриється
+            done = await Task.Run(() => Hdr.Set(true));
+            Log.Write($"HDR: {(done ? "увімкнено" : "не вмикається")}");
+            if (done) await Task.Delay(1500); else { Settings.Current.HdrIsOurs = false; Settings.Current.Save(); }
+            return true;
+        }
+        finally { _switching = false; }
+    }
+
+    private void WatchHdr(TimeSpan now)
+    {
+        if (!Settings.Current.HdrIsOurs || _switching || !Stores.Ready || !Native.SessionOnScreen) return;
+        if (!_hdr.Off(now, (_splash is { } game && WantsHdr(game.Id)) || _running.Keys.Any(WantsHdr))) return;
+        Settings.Current.HdrIsOurs = false;
+        Settings.Current.Save();
+        Task.Run(() => Log.Write($"HDR: {(Hdr.Set(false) ? "вимкнено" : "не вимикається")}"));
     }
 
     // ---------- запущені ігри ----------
@@ -718,7 +761,8 @@ internal sealed class Home
     private void Watch()
     {
         var now = _clock.Elapsed;
-        if (now - _scanned > TimeSpan.FromSeconds(1) && ((_window.IsVisible && InFront) || _splash is not null || _closing is not null || _sleep.On)) Scan();
+        if (now - _scanned > TimeSpan.FromSeconds(1) && ((_window.IsVisible && InFront) || _splash is not null || _closing is not null || _sleep.On || Settings.Current.HdrIsOurs)) Scan();
+        WatchHdr(now);
         WatchSplash(now);
         WatchClosing(now);
         WatchSleep(now);

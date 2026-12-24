@@ -15,6 +15,7 @@ A home screen and Start for Windows 11 that you drive with a DualSense controlle
 - **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game. The plus tile opens all games of your accounts, with search; PadHome installs and uninstalls Steam games itself if you are signed in, through the same requests Steam's site uses for remote installs; otherwise you confirm in the window of the store. PadHome shows the progress. The library and all games can be sorted: recent, by name, by play time, by size; in the library this is △.
 - **A running game** comes first, with Resume and Close the game. PadHome asks the game to close the way the window's cross does, and forces it only when it does not respond and you agree.
 - **Achievements** of installed Steam games: what you have and since when, and how many players have it. PadHome reads yours from Steam's files on this PC and asks Steam for the public list of the game once a week, without your account.
+- **HDR while playing:** for the games you choose PadHome turns HDR on before the start and off after the game. If HDR is already on, PadHome leaves it alone.
 - **Power:** sleep, sleep after downloads, restart, shut down, switch user and sign out from the top right corner. If a game is running, PadHome warns first. In Xbox mode Windows has its own power menu, so PadHome hides this one.
 - **Stores:** the Steam store opens in Big Picture. Battle.net has no controller support, so there the right stick moves the cursor, R2 clicks, the left stick scrolls, △ opens the touch keyboard and ○ is Esc. Signing in and buying always happen in the stores themselves.
 - **Start:** tiles for the installed apps, with your pinned ones first.
@@ -26,7 +27,7 @@ A home screen and Start for Windows 11 that you drive with a DualSense controlle
 - **Low battery notice** over the game at 15%.
 - **Extensions:** small folders like themes that you can add. For now they can only add apps to the stick cursor. See [extensions](extensions/README.md).
 - **Battery levels** by the clock: DualSense, ROG mice on an Omni receiver, and Bluetooth devices whose level Windows knows. Over Bluetooth, DualSense reports its level only after Steam or a game has switched it to full reports.
-- **Works beside Explorer.** PadHome does not replace the Windows shell. It changes the volume, the sound output and Bluetooth devices only when you ask it to.
+- **Works beside Explorer.** PadHome does not replace the Windows shell. It changes the volume, the sound output, HDR and Bluetooth devices only when you ask it to.
 
 ## Controls
 

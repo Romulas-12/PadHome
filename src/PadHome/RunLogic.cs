@@ -43,3 +43,21 @@ public sealed class SleepAfter
         return SleepStep.Countdown;
     }
 }
+
+/// <summary>Коли після гри повертати HDR, як було. Чекає трохи: гра могла перезапустити себе через свою програму запуску.</summary>
+public sealed class HdrWatch
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(8);
+    private TimeSpan? _idle;
+
+    /// <param name="needed">Гра з HDR працює або саме відкривається.</param>
+    /// <returns>true один раз: час вимикати.</returns>
+    public bool Off(TimeSpan now, bool needed)
+    {
+        if (needed) { _idle = null; return false; }
+        _idle ??= now;
+        if (now - _idle < Patience) return false;
+        _idle = null;
+        return true;
+    }
+}
