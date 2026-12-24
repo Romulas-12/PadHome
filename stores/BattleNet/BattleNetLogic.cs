@@ -69,6 +69,25 @@ public static class BattleNetDb
 }
 
 
+/// <summary>Налаштування клієнта Battle.net, у кожного користувача Windows свої.</summary>
+public static class BattleNetConfig
+{
+    /// <returns>Продукти, у які цей користувач грав.</returns>
+    public static HashSet<string> Played(string json)
+    {
+        var played = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("Games", out var games) || games.ValueKind != JsonValueKind.Object) return played;
+            foreach (var game in games.EnumerateObject())
+                if (game.Value.ValueKind == JsonValueKind.Object && game.Value.TryGetProperty("LastPlayed", out var last) && last.ToString() is { Length: > 0 } and not "0") played.Add(game.Name);
+        }
+        catch (JsonException) { }
+        return played;
+    }
+}
+
 /// <summary>Відповіді account.battle.net. Перелік запитів узято з модуля Playnite (Josef Nemec, MIT).</summary>
 public static class BattleNetAccount
 {

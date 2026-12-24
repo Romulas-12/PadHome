@@ -45,6 +45,19 @@ public static class SafeFile
         return null;
     }
 
+    /// <summary>Файл іншого користувача: лише читаємо, нічого не лагодимо й не заважаємо йому писати.</summary>
+    /// <returns>null, якщо файлу нема або він непридатний.</returns>
+    public static T? Peek<T>(string path, Action<string> log) where T : class
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return JsonSerializer.Deserialize<T>(stream);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { log($"{Path.GetFileName(path)}: {ex.Message}"); return null; }
+    }
+
     /// <summary>Кидає IOException або UnauthorizedAccessException; попередній файл тоді лишається цілим.</summary>
     public static void Write<T>(string path, T value)
     {

@@ -35,7 +35,6 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     public static bool Typing => _typing;
     private static volatile bool _typing;
 
-    private static IAccountStore[] SignedOut => [.. Accounts.Available.Where(s => !Accounts.Of(s).SignedIn)];
     private static bool Empty => Accounts.Available.All(s => !Accounts.Of(s).SignedIn);
     // Рахуються раз на зміну списку чи пошуку, а не щокадру: під час гортання на кадр є лише кілька мілісекунд.
     private string[] _stores = [], _chips = [];
@@ -308,7 +307,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
 
     private Rect Box(int i)
     {
-        if (Empty) return Place(Left + i * 330, 340, 300, 170);
+        if (Empty) return StoreBox(i);
         var r = Spot(i);
         r.Y -= _scroll;
         return r;
@@ -345,7 +344,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
 
     public override void Draw(DrawingContext dc)
     {
-        if (Empty) DrawSignIn(dc); else DrawGames(dc);
+        if (Empty) DrawSignIn(dc, T("Увійдіть, щоб побачити всі свої ігри", "Sign in to see all your games"), T("Пароль вводите лише на сторінці самого магазину. PadHome його не читає й не зберігає.", "You type the password only on the store's own page. PadHome neither reads nor stores it.")); else DrawGames(dc);
 
         var back = BackBox;
         dc.DrawEllipse(PanelGlass, new Pen(Focus, 1.5 * K), new Point(back.X + back.Width / 2, back.Y + back.Height / 2), back.Width / 2, back.Height / 2);
@@ -354,23 +353,6 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         if (_open is null) Outline(dc, _outline, _zone == Zone.Top && Tops > 0 ? TopBox(_top).Height / 2 : Round(Empty ? 12 : 10));
         if (_card > 0.01 && (_open ?? _last) is { } game) DrawCard(dc, game);
     }
-
-    private void DrawSignIn(DrawingContext dc)
-    {
-        Write(dc, T("Увійдіть, щоб побачити всі свої ігри", "Sign in to see all your games"), Left * K, 220 * K, 34 * K, Fore, Light);
-        Write(dc, T("Пароль вводите лише на сторінці самого магазину. PadHome його не читає й не зберігає.", "You type the password only on the store's own page. PadHome neither reads nor stores it."), Left * K, 276 * K, 19 * K, Dim, Font);
-        for (int i = 0; i < SignedOut.Length; i++)
-        {
-            var b = Box(i); var store = SignedOut[i]; var state = Accounts.Of(store);
-            dc.DrawRoundedRectangle(Tiles[Math.Abs(StableHash(store.Id)) % Tiles.Length], null, b, Round(12), Round(12));
-            if (IconOf(store) is { } icon) dc.DrawImage(icon, new Rect(b.X + b.Width / 2 - 36 * K, b.Y + b.Height / 2 - 36 * K, 72 * K, 72 * K));
-            Write(dc, $"{T("Увійти в", "Sign in to")} {store.Name}", b.X + 2 * K, b.Bottom + 12 * K, 20 * K, Fore, Font);
-            if (state.Error.Length > 0) Write(dc, state.Error, b.X + 2 * K, b.Bottom + 42 * K, 15 * K, Dim, Font, max: 320 * K);
-        }
-    }
-
-    private readonly Dictionary<string, ImageSource?> _icons = [];
-    private ImageSource? IconOf(IStore store) => _icons.TryGetValue(store.Id, out var icon) ? icon : _icons[store.Id] = store.Client is { } exe ? Apps.FileIcon(exe) : null;
 
     private void DrawGames(DrawingContext dc)
     {

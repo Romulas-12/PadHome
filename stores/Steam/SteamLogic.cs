@@ -56,10 +56,14 @@ public sealed class Vdf
 /// <param name="Size">Скільки займає на диску.</param>
 /// <param name="Leaving">Steam саме видаляє гру.</param>
 /// <param name="Folder">Назва теки в steamapps\common.</param>
-public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlayed, long Size = 0, long Downloaded = 0, long ToDownload = 0, bool Leaving = false, string Folder = "")
+/// <param name="Owner">Чия це копія гри: 64-бітовий номер акаунта. У сімейної гри це той, хто ділиться.</param>
+public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlayed, long Size = 0, long Downloaded = 0, long ToDownload = 0, bool Leaving = false, string Folder = "", string Owner = "")
 {
     // Спільні компоненти Steam, а не гра.
     private const string Redistributables = "228980";
+
+    /// <param name="account">Короткий номер акаунта, як у назві теки userdata.</param>
+    public bool Of(string? account) => Owner.Length > 0 && uint.TryParse(account, out uint id) && Owner == (76561197960265728UL + id).ToString(CultureInfo.InvariantCulture);
 
     public static SteamApp? Parse(string manifest)
     {
@@ -67,7 +71,7 @@ public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlaye
         string id = app["appid"].Value ?? "", name = app["name"].Value ?? "";
         return id.Length == 0 || !id.All(char.IsAsciiDigit) || name.Length == 0 || id == Redistributables
             ? null : new SteamApp(id, GameText.CleanName(name), (app["StateFlags"].Number & 4) != 0, app["LastPlayed"].Number,
-                app["SizeOnDisk"].Number, app["BytesDownloaded"].Number, app["BytesToDownload"].Number, (app["StateFlags"].Number & 2048) != 0, app["installdir"].Value ?? "");
+                app["SizeOnDisk"].Number, app["BytesDownloaded"].Number, app["BytesToDownload"].Number, (app["StateFlags"].Number & 2048) != 0, app["installdir"].Value ?? "", app["LastOwner"].Value ?? "");
     }
 }
 

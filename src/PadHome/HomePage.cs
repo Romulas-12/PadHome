@@ -67,6 +67,27 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         Unwheel();
     }
 
+    // ---------- вхід, поки бібліотека порожня ----------
+
+    private int _store;   // вибраний магазин
+    /// <summary>Ігор ще нема, і ні в один магазин не ввійшли: пропонуємо вхід.</summary>
+    private bool Welcome => _loaded && _games.Count == 0 && Accounts.Available.Any() && Accounts.Available.All(s => !Accounts.Of(s).SignedIn);
+
+    private Leave DoWelcome(PadEvent e)
+    {
+        var stores = SignedOut;
+        _store = Math.Clamp(_store, 0, stores.Length - 1);
+        switch (e)
+        {
+            case PadEvent.Left when _store == 0: return Edge(Move.Left);
+            case PadEvent.Left: _store--; break;
+            case PadEvent.Right: _store = Math.Min(_store + 1, stores.Length - 1); break;
+            case PadEvent.Up: return Edge(Move.Up);
+            case PadEvent.Accept: Accounts.SignIn(stores[_store]); break;
+        }
+        return Leave.Stay;
+    }
+
     public override bool Modal => Sorting.IsOpen;
     public override void Exit() => Sorting.Close();
     public override void Resize(double width, double height, double k) { base.Resize(width, height, k); _menu = null; }
@@ -78,7 +99,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
     /// <summary>Перемикач вікон є лише в режимі Xbox, від самої Windows.</summary>
     private static (string, string)[] Ps => Native.XboxModeActive == true ? [("PS", T("Перемикач", "Switcher"))] : [];
     private (string, string)[] SortHint => _focus == "library" && Sortable ? [("△", T("Сортування", "Sorting"))] : [];
-    public override (string, string)[] Hints => Modal ? SortMenu.Hints : OnPlus ? [("✕", T("Усі ігри", "All games")), .. SortHint, ("L1 R1", T("Вкладки", "Tabs")), .. Ps] : Chosen is { } g
+    public override (string, string)[] Hints => Modal ? SortMenu.Hints : Welcome ? [("✕", T("Увійти", "Sign in")), ("L1 R1", T("Вкладки", "Tabs")), .. Ps] : OnPlus ? [("✕", T("Усі ігри", "All games")), .. SortHint, ("L1 R1", T("Вкладки", "Tabs")), .. Ps] : Chosen is { } g
         ? [.. (_focus == "info" ? Caption(g, Acts(g).ElementAtOrDefault(_button)) : Verb(g)) is { Length: > 0 } does ? [("✕", does)] : g.State is not null ? [("△", $"{T("Відкрити в", "Open in")} {g.Store}")] : Array.Empty<(string, string)>(), ("□", g.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites")), .. g.State is null ? SortHint : [], ("L1 R1", T("Вкладки", "Tabs")), .. Ps]
         : [("L1 R1", T("Вкладки", "Tabs")), .. Ps];
 
@@ -123,11 +144,12 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         if (!Stops.Contains(_focus)) _focus = First;
     }
 
-    public override object Selection => (_focus, _at.GetValueOrDefault(Source), _button, Sorting.Selection);
+    public override object Selection => (_focus, _at.GetValueOrDefault(Source), _button, Sorting.Selection, _store);
 
     public override Leave Do(PadEvent e)
     {
         if (Modal) { Sorting.Do(e); return Leave.Stay; }
+        if (Welcome) return DoWelcome(e);
         var before = Chosen;
         var result = Leave.Stay;
         switch (e)
@@ -179,6 +201,11 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
     public override Hover? Under(Point p)
     {
         if (Modal) return Sorting.Under(p);
+        if (Welcome)
+        {
+            for (int i = 0; i < SignedOut.Length; i++) if (StoreBox(i).Contains(p)) return new(("store", i), StoreBox(i), Round(12));
+            return null;
+        }
         if (Sortable && SortBox.Contains(p)) return new("sort", SortBox, SortBox.Height / 2);
         foreach (var s in _sections)
         {
@@ -196,6 +223,11 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
     public override Leave Click(Point p)
     {
         if (Modal) { Sorting.Click(p); return Leave.Stay; }
+        if (Welcome)
+        {
+            for (int i = 0; i < SignedOut.Length; i++) if (StoreBox(i).Contains(p)) { _store = i; DoWelcome(PadEvent.Accept); break; }
+            return Leave.Stay;
+        }
         if (Sortable && SortBox.Contains(p)) { Sorting.Open(); return Leave.Stay; }
         foreach (var s in _sections)
         {
@@ -228,6 +260,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             int marked = Marked(kind);
             for (int i = 0; i < RowMax; i++) moving |= Ease.To(ref grow[i], i == marked ? 1 : 0, dt, 15);
         }
+        if (Welcome) return moving | _outline.Step(StoreBox(Math.Min(_store, SignedOut.Length - 1)), Focused, dt);
         var section = _sections.FirstOrDefault(s => s.Kind == _focus);
         return moving | _outline.Step(section is null ? default : _focus == "info" ? ButtonBox(section, Math.Min(_button, Buttons - 1)) : Box(section, _at[_focus]), Focused && (Chosen is not null || OnPlus), dt);
     }
@@ -298,10 +331,16 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
 
     public override void Draw(DrawingContext dc)
     {
+        if (Welcome)
+        {
+            DrawSignIn(dc, T("Тут будуть ваші ігри", "Your games will be here"), T("Увійдіть у магазин, щоб їх побачити. Пароль вводите лише на його сторінці: PadHome його не читає й не зберігає.", "Sign in to a store to see them. You type the password only on its own page: PadHome neither reads nor stores it."));
+            Outline(dc, _outline, Round(12));
+            return;
+        }
         if (!_loaded || _games.Count == 0)
         {
             Write(dc, _loaded ? T("Ігор ще нема", "No games yet") : T("Читаю бібліотеки…", "Reading your libraries…"), Left * K, 330 * K, 40 * K, Fore, Light);
-            if (_loaded) Write(dc, T("Встановіть гру в одному з магазинів, і вона з'явиться тут.", "Install a game from one of your stores and it will appear here."), Left * K, 390 * K, 20 * K, Dim, Font);
+            if (_loaded) Write(dc, T("Відкрийте «+» і встановіть або додайте гру.", "Open the plus tile and install or add a game."), Left * K, 390 * K, 20 * K, Dim, Font);
             if (!_loaded) return;
         }
         // Угорі вміст гасне, щоб не заважати вкладкам і годиннику.

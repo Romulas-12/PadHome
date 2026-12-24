@@ -105,7 +105,7 @@ internal sealed class Home
         _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
         _window.PreviewKeyDown += (_, e) => { Touch(); if (Wake()) { e.Handled = true; return; } if (_splash is null && e.Key == System.Windows.Input.Key.Back && _power is null && !_inMenu && !_confirm.IsOpen) { e.Handled = true; Current.Backspace(); Animate(); } };
         _window.TextInput += (_, e) => { if (_splash is null && _power is null && !_inMenu && !_confirm.IsOpen && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
-        Accounts.Changed += () => { Ready(_games); _all.Changed(); _settings.Reread("stores"); };
+        Accounts.Changed += () => { Ready(_disk); _all.Changed(); _settings.Reread("stores"); };
         Covers.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
         _window.MouseMove += (_, e) => Point(e.GetPosition(_surface));
@@ -267,42 +267,60 @@ internal sealed class Home
         var thread = new Thread(() =>
         {
             List<Game>? games = null;
-            try { games = Games.Installed(); }
+            bool alone = false;
+            try { alone = Libraries.Alone; games = Games.Installed(); }
             catch (Exception ex) { Log.Write($"Бібліотеки ігор: {ex}"); }
             var first = games;
-            _window.Dispatcher.BeginInvoke(() => Ready(first));
+            _window.Dispatcher.BeginInvoke(() => Fresh(first, alone));
             // Екран уже показано; картинки, яких бракує, з'являться згодом.
             if (games is null || !Artwork.Fetch(games.Select(g => g.Id))) return;
             try { games = Games.Installed(); }
             catch (Exception ex) { Log.Write($"Бібліотеки ігор: {ex}"); return; }
-            _window.Dispatcher.BeginInvoke(() => Ready(games));
+            _window.Dispatcher.BeginInvoke(() => Fresh(games, alone));
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }
 
-    private List<Game> _games = [];
+    private List<Game> _disk = [];    // усе, що магазини встановили на цей ПК
+    private List<Game> _games = [];   // з них лише бібліотека цього користувача
+    private bool _alone = true;       // PadHome на ПК більше ні в кого нема: бібліотека це все встановлене
+
+    /// <summary>Ігри щойно прочитано з диска.</summary>
+    private void Fresh(List<Game>? games, bool alone)
+    {
+        _alone = alone;
+        if (games is not null && Stores.Ready) Libraries.Refresh(games, alone, g => g.Own);
+        Ready(games);
+    }
+
+    private bool Mine(string id) => _alone || Libraries.Has(id);
 
     private void Ready(List<Game>? games)
     {
         _loading = false;
         if (games is null || !Stores.Ready) return;
-        _games = games;
+        _disk = games;
         // Встановлена гра важливіша за ту саму з акаунта.
         var known = games.Select(g => g.Id).ToHashSet();
         var account = Accounts.Games();
+        var open = account.Select(g => g.Id).ToHashSet();
+        foreach (var g in games) g.Addable = !Mine(g.Id);
+        _games = [.. games.Where(g => !g.Addable)];
+        // Установлене іншим користувачем видно, лише якщо ця гра доступна й тут.
+        var addable = games.Where(g => g.Addable && (g.Own || open.Contains(g.Id))).ToList();
         var shared = account.Where(g => g.Shared is not null).ToDictionary(g => g.Id, g => g.Shared);
         foreach (var g in games) g.Shared = shared.GetValueOrDefault(g.Id);   // файли магазину про це не кажуть
         var owned = account.Where(g => !known.Contains(g.Id)).ToList();
-        List<Game> installing = [.. _installing.Values.Where(i => !known.Contains(i.Game.Id)).Select(i =>
+        List<Game> installing = [.. _installing.Values.Where(i => !known.Contains(i.Game.Id) && (Mine(i.Game.Id) || open.Contains(i.Game.Id))).Select(i =>
             (owned.Find(g => g.Id == i.Game.Id) is { } own ? i.Game with { Name = own.Name, LastPlayed = own.LastPlayed, Total = own.Total, Shared = own.Shared } : i.Game) with { State = i.State })];
         known.UnionWith(installing.Select(g => g.Id));
-        List<Game> all = [.. installing, .. games, .. owned.Where(g => !known.Contains(g.Id))];
+        List<Game> all = [.. installing, .. _games, .. addable, .. owned.Where(g => !known.Contains(g.Id))];
         foreach (var g in all) (g.Favorite, g.Running, g.Waiting) = (Settings.Current.Favorites.Contains(g.Id), g.Installed ? _running.GetValueOrDefault(g.Id) : null,
             _closing?.Id == g.Id ? T("Закриваю гру…", "Closing the game…") : _ask?.Game.Id == g.Id ? $"{T("Підтвердьте у вікні", "Confirm in the window of")} {g.Store}"
             : _quiet?.Game.Id == g.Id ? _quiet.Remove ? T("Видаляється", "Uninstalling") : T("Починаю встановлення", "Starting the installation") : null);
         _shown = all;
-        _home.Fill([.. installing, .. games], all);
+        _home.Fill([.. installing.Where(g => Mine(g.Id)), .. _games], all);
         _all.Fill(all);
         Animate();
     }
@@ -320,12 +338,13 @@ internal sealed class Home
         var favorites = Settings.Current.Favorites;
         if (!favorites.Remove(game.Id)) favorites.Add(game.Id);
         Settings.Current.Save();
-        Ready(_games);
+        Ready(_disk);
     }
 
     private async void Play(Game game)
     {
         if (game.Running is { } running) { Native.BringToFront(running.Window); return; }
+        if (game.Addable) { Add(game); return; }
         if (game.Price is { Ready: false })
         {
             _shopping = true;
@@ -352,7 +371,7 @@ internal sealed class Home
             if (game.Client is { } window) Cover(game.Name, window);
             if (game.Folder.Length > 0) Splash(game);
             else { _splash = null; Say($"{T("Запускаю", "Starting")}: {game.Name}", 90); }   // не дізнаємося, коли гра відкрилася
-            Ready([.. _games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]);
+            Ready([.. _disk.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)]);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.FileNotFoundException)
         {
@@ -361,6 +380,17 @@ internal sealed class Home
             Log.Write($"{game.Name} не запустилась: {ex.Message}");
             Say($"{game.Name}: {T("не вдалося запустити", "could not start")}", 5);
         }
+    }
+
+    /// <summary>Гра вже на диску: досить узяти її до своєї бібліотеки.</summary>
+    private void Add(Game game)
+    {
+        Log.Write($"Додано до бібліотеки: {game.Id}");
+        Libraries.Add(game.Id);
+        Ready(_disk);
+        Go(PageId.Home);
+        _home.Choose(game.Id);
+        Tell($"{T("Додано до бібліотеки", "Added to the library")}: {game.Name}", 5);
     }
 
     private void Splash(Game game) { (_splash, _splashDrawn, _splashSince, _splashSeen) = (game, game, _clock.Elapsed, null); Animate(); }
@@ -423,7 +453,7 @@ internal sealed class Home
         foreach (var id in started) { Log.Write($"Працює: {id}"); if (_games.Find(g => g.Id == id) is { } game) Achievements.Of(game); }
         foreach (var id in _running.Keys.Except(now.Keys)) { Log.Write($"Закрито: {id}"); CheckAwards(id, true); }
         _running = now;
-        Ready(_games);
+        Ready(_disk);
         if (started.Count > 0 && _page == PageId.Home && !_confirm.IsOpen) _home.Choose(started[0]);
     }
 
@@ -482,7 +512,7 @@ internal sealed class Home
         Log.Write($"Закриваю: {game.Id}");
         if (!Native.Close(run.Window)) { Tell($"{game.Name}: {T("Windows не дозволяє закрити цю гру звідси", "Windows does not let PadHome close this game")}", 6); return; }
         _closing = (game.Id, game.Name, run.Process, _clock.Elapsed + TimeSpan.FromSeconds(15));
-        Ready(_games);
+        Ready(_disk);
     }
 
     private void WatchClosing(TimeSpan now)
@@ -491,7 +521,7 @@ internal sealed class Home
         bool gone = !_running.TryGetValue(closing.Id, out var run) || run.Process != closing.Process;
         if (!gone && now < closing.Until) return;
         _closing = null;
-        Ready(_games);
+        Ready(_disk);
         if (gone) Tell($"{T("Закрито", "Closed")}: {closing.Name}", 4);
         else if (InFront && !_confirm.IsOpen)
             _confirm.Ask(T("Гра не закривається", "The game does not close"), $"{closing.Name}. {T("Можливо, вона про щось питає: «Продовжити» покаже її. Якщо закрити примусово, незбережене зникне.", "It may be asking something: Resume shows it. If you force it to close, unsaved progress is lost.")}",
@@ -672,6 +702,7 @@ internal sealed class Home
     private HashSet<string>? _installed;
     private List<Game> _shown = [];
     private bool _reading;
+    private bool _away;   // на екрані був інший користувач: те, що з'явилося тим часом, встановлював він
     private int _epoch;   // модуль щойно вимкнули чи ввімкнули: його ігри не видалено й не встановлено
     private TimeSpan _read, _lively;   // _lively: доки перевіряти часто
 
@@ -706,10 +737,19 @@ internal sealed class Home
     private async void Agreed(Game game, bool remove)
     {
         if (_ask is not null || _quiet is not null) return;
+        if (remove && Libraries.FateOf(game.Id) is var fate and not Fate.Erase)
+        {
+            // Файли ще комусь потрібні: гра зникає лише з бібліотеки цього користувача.
+            Log.Write($"Прибрано з бібліотеки: {game.Id}, {(fate == Fate.Keep ? "є в іншого користувача" : "чиясь бібліотека невідома")}");
+            Libraries.Drop(game.Id, fate == Fate.Wait);
+            Ready(_disk);
+            Tell($"{T("Видалено", "Uninstalled")}: {game.Name}", 5);
+            return;
+        }
         if (QuietStore(game) is not { } store) { Ask(game, remove); return; }
         Log.Write($"{(remove ? "Видалення" : "Встановлення")} без вікна: {game.Id}");
         var quiet = _quiet = new(game, remove);
-        Ready(_games);
+        Ready(_disk);
         bool taken = false;
         try { taken = await (remove ? store.Uninstall(game) : store.Install(game)); }
         catch (Exception ex) { Log.Write($"{store.Name}: {ex.GetType().Name}"); }
@@ -721,7 +761,7 @@ internal sealed class Home
     private void Remove(Game game)
     {
         if (game.Remove is null || _ask is not null || _quiet is not null) return;
-        if (game.RemoveAsks && QuietStore(game) is null) Ask(game, true); else _confirm.Open(game, true);
+        if (game.RemoveAsks && QuietStore(game) is null && Libraries.FateOf(game.Id) == Fate.Erase) Ask(game, true); else _confirm.Open(game, true, !_alone);
         Animate();
     }
 
@@ -741,7 +781,7 @@ internal sealed class Home
             Tell($"{game.Store}: {T("не вдалося відкрити", "could not open")}", 5);
         }
         if (_ask is not null) game.Waiting = $"{T("Підтвердьте у вікні", "Confirm in the window of")} {game.Store}";   // гри з магазину в бібліотеці ще нема
-        Ready(_games);
+        Ready(_disk);
     }
 
     private static IEnumerable<IntPtr> WindowsOf(IStore store) => Native.AppWindows().Where(w => store.Owns(Native.ProcessPath(w.Process)) && store.Asks(w.Handle, w.Title)).Select(w => w.Handle);
@@ -753,7 +793,7 @@ internal sealed class Home
         _ask = null;
         Native.SetTopmost(Handle, false);
         _lively = _clock.Elapsed + TimeSpan.FromMinutes(3);   // файли гри можуть зникати не одразу
-        Ready(_games);
+        Ready(_disk);
         if (front) Native.BringToFront(Handle);
     }
 
@@ -761,6 +801,7 @@ internal sealed class Home
     private void Watch()
     {
         var now = _clock.Elapsed;
+        if (!Native.SessionOnScreen) _away = true;
         if (now - _scanned > TimeSpan.FromSeconds(1) && ((_window.IsVisible && InFront) || _splash is not null || _closing is not null || _sleep.On || Settings.Current.HdrIsOurs)) Scan();
         WatchHdr(now);
         WatchSplash(now);
@@ -808,32 +849,53 @@ internal sealed class Home
 
     private void Apply(StoreState state)
     {
-        var (before, old) = (_installed, _installing);
+        var (before, old, mine) = (_installed, _installing, _games);
         _installed = state.Installed;
         _installing = state.Installing.Where(i => !state.Installed.Contains(i.Game.Id)).DistinctBy(i => i.Game.Id).ToDictionary(i => i.Game.Id);
+        // Нове, поки за ПК саме цей користувач, встановлює він, навіть якщо робить це в самому магазині.
+        if (before is not null && !_away)
+            foreach (var id in _installed.Concat(_installing.Keys).Where(id => !before.Contains(id) && !old.ContainsKey(id) && !Libraries.Has(id)).ToList())
+                if (Libraries.FateOf(id) != Fate.Keep) Libraries.Add(id);
+        _away = !Native.SessionOnScreen;
         if (_ask is { } ask)
         {
             string id = ask.Game.Id;
-            if (ask.Remove ? !_installed.Contains(id) : _installing.ContainsKey(id) || _installed.Contains(id)) Answered(ask.Remove ? "видалено" : "підтверджено", true);
+            if (ask.Remove ? !_installed.Contains(id) : _installing.ContainsKey(id) || _installed.Contains(id)) { Done(id, ask.Remove); Answered(ask.Remove ? "видалено" : "підтверджено", true); }
         }
         if (_quiet is { } quiet && (quiet.Remove ? !_installed.Contains(quiet.Game.Id) : _installing.ContainsKey(quiet.Game.Id) || _installed.Contains(quiet.Game.Id)))
         {
             _quiet = null;
-            Ready(_games);
+            Done(quiet.Game.Id, quiet.Remove);
+            Ready(_disk);
         }
         if (before is not null && !before.SetEquals(_installed))
         {
             string Name(string id) => old.GetValueOrDefault(id)?.Game.Name ?? _shown.Find(g => g.Id == id)?.Name ?? "";
-            foreach (var id in _installed.Except(before)) { Log.Write($"Встановлено: {id}"); if (old.ContainsKey(id)) Tell($"{T("Встановлено", "Installed")}: {Name(id)}", 5); }
-            foreach (var id in before.Except(_installed)) { Log.Write($"Видалено: {id}"); Tell($"{T("Видалено", "Uninstalled")}: {Name(id)}", 5); }
+            foreach (var id in _installed.Except(before)) { Log.Write($"Встановлено: {id}"); if (old.ContainsKey(id) && Mine(id)) Tell($"{T("Встановлено", "Installed")}: {Name(id)}", 5); }
+            foreach (var id in before.Except(_installed)) { Log.Write($"Видалено: {id}"); if (mine.Exists(g => g.Id == id)) Tell($"{T("Видалено", "Uninstalled")}: {Name(id)}", 5); }
             Load();
         }
-        if (!old.Keys.ToHashSet().SetEquals(_installing.Keys)) Ready(_games);
+        if (!old.Keys.ToHashSet().SetEquals(_installing.Keys)) Ready(_disk);
         else if (_installing.Count > 0)
         {
             foreach (var g in _shown) if (_installing.TryGetValue(g.Id, out var i)) g.State = i.State;
             _surface.InvalidateVisual();
         }
+        if (_ask is null && _quiet is null && Libraries.Settled(_installed).Find(id => !_settled.Contains(id)) is { } left) Settle(left);
+    }
+
+    private static void Done(string id, bool removed) { if (removed) Libraries.Drop(id); else Libraries.Add(id); }
+
+    private readonly HashSet<string> _settled = [];   // за один запуск пробуємо раз
+
+    /// <summary>Гру видалили раніше, а тепер ясно, що вона нікому не потрібна. Вікон магазину без прохання не відкриваємо.</summary>
+    private async void Settle(string id)
+    {
+        if (_disk.Find(g => g.Id == id) is not { } game) return;
+        _settled.Add(id);
+        if (game.Running is not null || QuietStore(game) is not { } store) return;
+        try { Log.Write($"Відкладене видалення: {id}, {(await store.Uninstall(game) ? "магазин узявся" : "магазин відмовився")}"); }
+        catch (Exception ex) { Log.Write($"{store.Name}, відкладене видалення: {ex.GetType().Name}"); }
     }
 
     private void Launch(AppInfo app)

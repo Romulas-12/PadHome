@@ -19,6 +19,10 @@ internal sealed record Game(string Id, string Name, string Store, Action Launch)
     /// <summary>Та сама картина, але розмита: тло всіх екранів, крім головної.</summary>
     public ImageSource? Soft { get; set; }
     public bool Favorite { get; set; }
+    /// <summary>Із файлів магазину видно, що користувач цього Windows у гру грав або вона його. Встановити її міг і хтось інший.</summary>
+    public bool Own { get; init; }
+    /// <summary>Гра вже є на ПК, але не в бібліотеці цього користувача: її досить додати.</summary>
+    public bool Addable { get; set; }
     /// <summary>Ні: гра є на акаунті, а Launch відкриває її встановлення.</summary>
     public bool Installed { get; init; } = true;
     /// <summary>Звідки взяти обкладинку, коли вона знадобиться: файл на цьому ПК, далі адреси.</summary>

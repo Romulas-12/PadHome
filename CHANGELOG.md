@@ -2,6 +2,20 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.8
+
+### Українською
+- У кожного користувача ПК своя бібліотека: ігор, які встановив хтось інший, без входу в магазин більше не видно
+- Гру, яка вже є на ПК і доступна вашому акаунту, досить додати в «Усіх іграх», без завантаження
+- Видалення більше не стирає гру, яка є в бібліотеці іншого користувача PadHome: вона зникає лише у вас. Файли стираються, коли гра вже нікому не потрібна
+- Час гри й досягнення Steam більше не беруться з акаунта іншого користувача ПК
+
+### English
+- Every user of the PC has a library of their own: games installed by someone else no longer show up before you sign in to a store
+- A game that is already on the PC and open to your account only needs to be added in All games, without a download
+- Uninstalling no longer erases a game that is in the library of another PadHome user: it leaves only your library. The files go once nobody needs the game
+- Steam play time and achievements are no longer taken from the account of another user of the PC
+
 ## 0.4.7
 
 ### Українською

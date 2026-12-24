@@ -143,6 +143,28 @@ internal abstract class Page(double width, double height, double k)
         Write(dc, "\uE896", center.X, center.Y - r * 0.5, r, White, Glyphs, center: true);
     }
 
+    // ---------- вхід у магазини, однаковий на головному екрані й в усіх іграх ----------
+
+    protected static IAccountStore[] SignedOut => [.. Accounts.Available.Where(s => !Accounts.Of(s).SignedIn)];
+    private readonly Dictionary<string, ImageSource?> _icons = [];
+    private ImageSource? IconOf(IStore store) => _icons.TryGetValue(store.Id, out var icon) ? icon : _icons[store.Id] = store.Client is { } exe ? Apps.FileIcon(exe) : null;
+    protected Rect StoreBox(int i) => Place(Left + i * 330, 340, 300, 170);
+
+    protected void DrawSignIn(DrawingContext dc, string title, string text)
+    {
+        Write(dc, title, Left * K, 220 * K, 34 * K, Fore, Light);
+        Write(dc, text, Left * K, 276 * K, 19 * K, Dim, Font);
+        var stores = SignedOut;
+        for (int i = 0; i < stores.Length; i++)
+        {
+            var b = StoreBox(i); var store = stores[i]; var state = Accounts.Of(store);
+            dc.DrawRoundedRectangle(Tiles[Math.Abs(StableHash(store.Id)) % Tiles.Length], null, b, Round(12), Round(12));
+            if (IconOf(store) is { } icon) dc.DrawImage(icon, new Rect(b.X + b.Width / 2 - 36 * K, b.Y + b.Height / 2 - 36 * K, 72 * K, 72 * K));
+            Write(dc, $"{T("Увійти в", "Sign in to")} {store.Name}", b.X + 2 * K, b.Bottom + 12 * K, 20 * K, Fore, Font);
+            if (state.Error.Length > 0) Write(dc, state.Error, b.X + 2 * K, b.Bottom + 42 * K, 15 * K, Dim, Font, max: 320 * K);
+        }
+    }
+
     // ---------- кнопки гри, однакові на головному екрані й у картці ----------
 
     protected enum Act { Play, Close, Favorite, Store, Sleep, Remove, Awards }
@@ -157,10 +179,10 @@ internal abstract class Page(double width, double height, double k)
     protected static Act[] Acts(Game g) => g.Price is not null ? [Act.Play, Act.Store] : [Act.Play, .. g.Running is not null && g.Waiting is null ? [Act.Close] : Array.Empty<Act>(), Act.Favorite, .. g.Page is null ? Array.Empty<Act>() : [Act.Store],
         // У режимі Xbox меню живлення своє, від Windows, тому пункт про сон стоїть біля гри.
         .. g.State is not null && Native.XboxModeActive == true ? [Act.Sleep] : Array.Empty<Act>(),
-        .. g.Remove is null || !g.Installed || g.Waiting is not null || g.Running is not null ? Array.Empty<Act>() : [Act.Remove]];
+        .. g.Remove is null || !g.Installed || g.Waiting is not null || g.Running is not null || g.Addable ? Array.Empty<Act>() : [Act.Remove]];
 
     /// <summary>Порожньо, поки гра встановлюється: тоді головна кнопка лише показує перебіг.</summary>
-    protected static string Verb(Game g) => g.State is not null || g.Waiting is not null ? "" : g.Running is not null ? T("Продовжити", "Resume") : g.Price is { Ready: false } ? g.Price.Soon ? T("Переглянути", "View") : T("Придбати", "Buy") : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
+    protected static string Verb(Game g) => g.State is not null || g.Waiting is not null ? "" : g.Running is not null ? T("Продовжити", "Resume") : g.Price is { Ready: false } ? g.Price.Soon ? T("Переглянути", "View") : T("Придбати", "Buy") : g.Addable ? T("Додати", "Add") : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
 
     protected static string Caption(Game g, Act act) => act switch
     {
@@ -170,7 +192,7 @@ internal abstract class Page(double width, double height, double k)
         Act.Close => T("Закрити гру", "Close the game"),
         Act.Awards => T("Досягнення", "Achievements"),
         Act.Sleep => SleepOn ? T("Не засинати після завантаження", "Do not sleep after downloads") : T("Сон після завантаження", "Sleep after downloads"),
-        _ => Verb(g)
+        _ => g.Addable && g.Running is null ? T("Додати до бібліотеки", "Add to the library") : Verb(g)
     };
 
     /// <summary>Що відбувається з грою; порожньо, якщо нічого особливого.</summary>

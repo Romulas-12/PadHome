@@ -33,16 +33,21 @@ internal sealed class SteamStore : IQuietStore, ISearchStore, IAchievementStore
         if (root is null || !File.Exists(Path.Combine(root, "steamapps", "libraryfolders.vdf"))) return [];
 
         var stats = Stats(root);
+        string? account = Account(root);
+        bool alone = Libraries.Alone;
         var result = new List<Game>();
         foreach (var file in Manifests(root))
         {
             if (SteamApp.Parse(File.ReadAllText(file)) is not { Ready: true } app) continue;
             var cache = Path.Combine(root, "appcache", "librarycache", app.Id);
-            long last = Math.Max(app.LastPlayed, stats[app.Id, "LastPlayed"].Number);
+            long mine = stats[app.Id, "LastPlayed"].Number;
+            // Час у файлі гри спільний: його міг лишити й інший користувач.
+            long last = alone ? Math.Max(app.LastPlayed, mine) : mine;
             var cover = PadHome.Games.Art(cache, 450, "library_600x900.jpg", "library_capsule.jpg");
             result.Add(new Game($"{Id}:{app.Id}", app.Name, Name, () => Play(app.Id))
             {
                 LastPlayed = last > 0 ? DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime : null,
+                Own = mine > 0 || app.Of(account),
                 Total = TimeSpan.FromMinutes(stats[app.Id, "Playtime"].Number),
                 Cover = cover, Hero = PadHome.Games.Art(cache, 1920, "library_hero.jpg", "library_header.jpg", "header.jpg"), Logo = PadHome.Games.Art(cache, 640, "logo.png"),
                 Page = () => Show($"steam://store/{app.Id}"), Size = app.Size, Folder = app.Folder.Length > 0 ? Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "common", app.Folder)) : "", Remove = () => Ask($"steam://uninstall/{app.Id}"), RemoveAsks = true
@@ -278,7 +283,8 @@ internal sealed class SteamStore : IQuietStore, ISearchStore, IAchievementStore
                 account = Vdf.Parse(File.ReadAllText(file))["users"].Children.Where(u => string.Equals(u.Value["AccountName"].Value, login, StringComparison.OrdinalIgnoreCase))
                     .Select(u => ulong.TryParse(u.Key, out ulong id) ? ((uint)id).ToString() : null).FirstOrDefault();
         }
-        if (account is null)
+        // Єдина тека акаунта може належати іншому користувачеві ПК.
+        if (account is null && Libraries.Alone)
         {
             var all = Directory.GetDirectories(users);
             if (all.Length == 1) account = Path.GetFileName(all[0]);

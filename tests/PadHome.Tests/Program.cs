@@ -423,5 +423,32 @@ SafeFile.Delete(safe);
 Check("safe file: deleted with every copy", Directory.GetFiles(Path.GetDirectoryName(safe)!).Length == 0);
 Directory.Delete(safeRoot, true);
 
+// Бібліотеки користувачів
+static Library Lib(params string[] games) => new() { Games = [.. games] };
+Check("nobody else has the game: erase", LibraryRules.Remove("steam:1", [Lib("steam:2"), Lib()]) == Fate.Erase && LibraryRules.Remove("steam:1", []) == Fate.Erase);
+Check("someone else has the game: keep", LibraryRules.Remove("steam:1", [Lib("steam:1")]) == Fate.Keep && LibraryRules.Remove("steam:1", [null, Lib("steam:1")]) == Fate.Keep);
+Check("unknown library: wait", LibraryRules.Remove("steam:1", [Lib("steam:2"), null]) == Fate.Wait);
+var moving = Lib();
+Check("nothing moves before the sign-in", !LibraryRules.Move(moving, [("steam:1", false), ("battlenet:wow", false)]) && moving.Games.Count == 0 && moving.Moved.Count == 0);
+Check("own games move, others' do not", LibraryRules.Move(moving, [("steam:1", true), ("steam:2", false), ("battlenet:wow", false)]) && moving.Games.SetEquals(["steam:1"]) && moving.Moved.SetEquals(["steam"]));
+moving.Games.Clear();
+Check("a removed game does not come back", !LibraryRules.Move(moving, [("steam:1", true)]) && moving.Games.Count == 0);
+Check("another store moves later", LibraryRules.Move(moving, [("steam:1", true), ("battlenet:wow", true)]) && moving.Games.SetEquals(["battlenet:wow"]));
+Library Waiting(params string[] games) => new() { Waiting = [.. games] };
+var here = new HashSet<string> { "steam:1", "steam:2" };
+var left = Waiting("steam:1");
+Check("still unknown: keep waiting", LibraryRules.Settle(left, [null], here, out bool touched).Count == 0 && !touched && left.Waiting.Count == 1);
+Check("known and unneeded: erase", LibraryRules.Settle(left, [Lib("steam:2")], here, out _) is ["steam:1"]);
+Check("someone took it: stop waiting", LibraryRules.Settle(left, [Lib("steam:1")], here, out touched).Count == 0 && touched && left.Waiting.Count == 0);
+left = Waiting("steam:3");
+Check("already gone: stop waiting", LibraryRules.Settle(left, [], here, out touched).Count == 0 && touched && left.Waiting.Count == 0);
+left = Waiting("steam:1"); left.Games.Add("steam:1");
+Check("added back: stop waiting", LibraryRules.Settle(left, [], here, out _).Count == 0 && left.Waiting.Count == 0);
+Check("library survives the file", System.Text.Json.JsonSerializer.Deserialize<Library>(System.Text.Json.JsonSerializer.Serialize(moving)) is { } copied && copied.Games.SetEquals(moving.Games) && copied.Moved.SetEquals(moving.Moved));
+var owned42 = SteamApp.Parse("\"AppState\" { \"appid\" \"42\" \"name\" \"A\" \"StateFlags\" \"4\" \"LastOwner\" \"76561197960265733\" }")!;
+Check("steam owner", owned42.Of("5") && !owned42.Of("6") && !owned42.Of(null) && !SteamApp.Parse(Acf("42", "4"))!.Of("0"));
+Check("battle.net played games", BattleNetConfig.Played("""{"Games":{"battle_net":{"ServerUid":"1"},"wowf":{"ServerUid":"","LastPlayed":"1766580000"},"pro":{"LastPlayed":"0"}}}""").SetEquals(["wowf"])
+    && BattleNetConfig.Played("[]").Count == 0 && BattleNetConfig.Played("{").Count == 0);
+
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

@@ -11,7 +11,7 @@ namespace PadHome;
 /// Угода між PadHome і модулями магазинів: усе внутрішнє, чим модулі користуються. Якщо щось із цього зникає, змінюється або з'являється
 /// нове, потрібне модулю, збільште Version: інакше новий модуль потрапить до старої PadHome, якій він не підходить.
 /// </summary>
-internal static class StoreContract { public const int Version = 3; }
+internal static class StoreContract { public const int Version = 4; }
 
 /// <param name="order">Місце магазину в меню.</param>
 [AttributeUsage(AttributeTargets.Assembly)]

@@ -9,7 +9,7 @@ namespace PadHome;
 internal sealed class ConfirmPage(double width, double height, double k, Action<Game, bool> yes) : Page(width, height, k)
 {
     private Game? _game;
-    private bool _open, _remove;
+    private bool _open, _remove, _sharing;
     private Offer? _offer;     // null: розмір ще не відомий
     private int _button;
     private double _shown;
@@ -18,8 +18,10 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
     public bool IsOpen => _open;
     public bool Waits(Game game) => _open && _plain is null && !_remove && _offer is null && _game?.Id == game.Id;
 
-    public void Open(Game game, bool remove)
+    /// <param name="sharing">PadHome на ПК має ще хтось: файли після видалення можуть лишитися, тому місця не обіцяємо.</param>
+    public void Open(Game game, bool remove, bool sharing = false)
     {
+        _sharing = sharing;
         // Для видалення спершу вибрано «Скасувати»: випадкове натискання нічого не зітре.
         (_plain, _game, _remove, _offer, _open, _button) = (null, game, remove, null, true, remove ? 1 : 0);
     }
@@ -108,7 +110,7 @@ internal sealed class ConfirmPage(double width, double height, double k, Action<
         if (_remove)
         {
             string room = game.Size > 0 ? $"{T("Звільниться", "This frees")} {InstallState.Size(game.Size)}. " : "";
-            var text = Layout(room + T("Гра лишиться у вашій бібліотеці, але щоб пограти знову, її доведеться завантажити ще раз.", "The game stays in your library, but to play again you will have to download it once more."), 19 * K, Dim, Font, 610 * K, 4);
+            var text = Layout(_sharing ? T("Гра зникне з вашої бібліотеки. Повернути її можна в «Усіх іграх».", "The game leaves your library. You can bring it back in All games.") : room + T("Гра лишиться у вашій бібліотеці, але щоб пограти знову, її доведеться завантажити ще раз.", "The game stays in your library, but to play again you will have to download it once more."), 19 * K, Dim, Font, 610 * K, 4);
             dc.DrawText(text, new Point(x, card.Y + 128 * K));
         }
         else
