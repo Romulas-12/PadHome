@@ -27,6 +27,7 @@ internal sealed class Home
     private readonly AppsPage _apps;
     private readonly AllGamesPage _all;
     private readonly SettingsPage _settings;
+    private readonly ConfirmPage _confirm;
     private MenuItem[] _menu = [];
     private readonly Func<(string Glyph, Func<string> Name, Action Run)[]> _powerItems;
     private (string Glyph, Func<string> Name, Action Run)[]? _power;   // відкрите меню живлення
@@ -61,6 +62,8 @@ internal sealed class Home
     public IntPtr Handle { get; }
     public bool InFront => _window.IsVisible && Native.GetForegroundWindow() == Handle;
     private Page Current => _pages[_page];
+    /// <summary>Те, чим зараз керують: питання поверх екрана або сам екран.</summary>
+    private Page Top => _confirm.IsOpen ? _confirm : Current;
 
     public Home(Func<(string Glyph, Func<string> Name, Action Run)[]> power)
     {
@@ -71,6 +74,7 @@ internal sealed class Home
         _all = new AllGamesPage(_w, _h, _k, Play, ToggleFavorite, ShowPageOf, Remove, Animate);
         _apps = new AppsPage(_w, _h, _k, Launch, Animate);
         _settings = new SettingsPage(_w, _h, _k, Restyle, Animate, _home.Count);
+        _confirm = new ConfirmPage(_w, _h, _k, Agreed);
         _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings, [PageId.All] = _all };
 
         BuildMenu();
@@ -85,8 +89,8 @@ internal sealed class Home
         Paint.Scale = HwndSource.FromHwnd(Handle).CompositionTarget.TransformToDevice.M11;   // чіткий текст і розмір чужих вікон
         ApplyStyle();
         _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
-        _window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Back && _power is null && !_inMenu) { e.Handled = true; Current.Backspace(); Animate(); } };
-        _window.TextInput += (_, e) => { if (_power is null && !_inMenu && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
+        _window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Back && _power is null && !_inMenu && !_confirm.IsOpen) { e.Handled = true; Current.Backspace(); Animate(); } };
+        _window.TextInput += (_, e) => { if (_power is null && !_inMenu && !_confirm.IsOpen && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
         Accounts.Changed += () => { Ready(_games); _all.Changed(); _settings.Reread("stores"); };
         Covers.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
@@ -98,11 +102,11 @@ internal sealed class Home
         _window.MouseWheel += (_, e) =>
         {
             Input.Use(Device.Mouse);
-            if (_power is null) Current.Wheel(e.GetPosition(_surface), -e.Delta / 120.0 * 170 * _k);
+            if (_power is null && !_confirm.IsOpen) Current.Wheel(e.GetPosition(_surface), -e.Delta / 120.0 * 170 * _k);
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        _window.Activated += (_, _) => { if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         CompositionTarget.Rendering += OnFrame;
         var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
@@ -223,12 +227,17 @@ internal sealed class Home
         _games = games;
         // Встановлена гра важливіша за ту саму з акаунта.
         var known = games.Select(g => g.Id).ToHashSet();
-        var owned = Accounts.Games().Where(g => !known.Contains(g.Id)).ToList();
+        var account = Accounts.Games();
+        var shared = account.Where(g => g.Shared is not null).ToDictionary(g => g.Id, g => g.Shared);
+        foreach (var g in games) g.Shared = shared.GetValueOrDefault(g.Id);   // файли магазину про це не кажуть
+        var owned = account.Where(g => !known.Contains(g.Id)).ToList();
         List<Game> installing = [.. _installing.Values.Where(i => !known.Contains(i.Game.Id)).Select(i =>
-            (owned.Find(g => g.Id == i.Game.Id) is { } own ? i.Game with { Name = own.Name, LastPlayed = own.LastPlayed, Total = own.Total } : i.Game) with { State = i.State })];
+            (owned.Find(g => g.Id == i.Game.Id) is { } own ? i.Game with { Name = own.Name, LastPlayed = own.LastPlayed, Total = own.Total, Shared = own.Shared } : i.Game) with { State = i.State })];
         known.UnionWith(installing.Select(g => g.Id));
         List<Game> all = [.. installing, .. games, .. owned.Where(g => !known.Contains(g.Id))];
-        foreach (var g in all) (g.Favorite, g.Waiting) = (Settings.Current.Favorites.Contains(g.Id), _ask?.Game.Id == g.Id);
+        foreach (var g in all) (g.Favorite, g.Waiting) = (Settings.Current.Favorites.Contains(g.Id),
+            _ask?.Game.Id == g.Id ? $"{T("Підтвердьте у вікні", "Confirm in the window of")} {g.Store}"
+            : _quiet?.Game.Id == g.Id ? _quiet.Remove ? T("Видаляється", "Uninstalling") : T("Починаю встановлення", "Starting the installation") : null);
         _shown = all;
         _home.Fill([.. installing, .. games], all);
         _all.Fill(all);
@@ -253,9 +262,17 @@ internal sealed class Home
 
     private void Play(Game game)
     {
+        if (game.Price is { Ready: false })
+        {
+            _shopping = true;
+            ShowPageOf(game);
+            return;
+        }
         if (!game.Installed)
         {
-            if (game.State is null) Ask(game, false);
+            if (game.State is not null) return;
+            // Безкоштовну гру спершу треба додати до акаунта, а це вміє лише сам магазин.
+            if (game.Price is not null) { _shopping = true; Ask(game, false); } else Want(game);
             return;
         }
         if (_message is not null && !_told && _starting == game.Id) return;   // друге натискання, поки гра ще відкривається
@@ -292,25 +309,62 @@ internal sealed class Home
     }
 
     private Question? _ask;
+    private bool _shopping;   // користувач пішов у магазин: на акаунті може з'явитися нова гра
     private Dictionary<string, Installation> _installing = [];
     private HashSet<string>? _installed;
     private List<Game> _shown = [];
     private bool _reading;
     private int _epoch;   // модуль щойно вимкнули чи ввімкнули: його ігри не видалено й не встановлено
-    private TimeSpan _read, _lively, _armedUntil;   // _lively: доки перевіряти часто
-    private string? _armed;
+    private TimeSpan _read, _lively;   // _lively: доки перевіряти часто
+
+    // ---------- без вікон магазину ----------
+
+    private sealed class Quiet(Game game, bool remove)
+    {
+        public Game Game => game;
+        public bool Remove => remove;
+        public TimeSpan? Until;   // магазин погодився, але досі нічого не сталося
+    }
+    private Quiet? _quiet;
+
+    /// <summary>Модуль, який зробить це без свого вікна; null, якщо не вміє або нема входу.</summary>
+    private static IQuietStore? QuietStore(Game game) => Stores.Active.OfType<IQuietStore>().FirstOrDefault(s => s.Name == game.Store && s.Quiet);
+
+    private async void Want(Game game)
+    {
+        if (_ask is not null || _quiet is not null) return;
+        if (QuietStore(game) is not { } store) { Ask(game, false); return; }
+        _confirm.Open(game, false);
+        Animate();
+        Offer? offer = null;
+        try { offer = await store.Offer(game); }
+        catch (Exception ex) { Log.Write($"{store.Name}, розмір гри: {ex.GetType().Name}"); }   // без подробиць: в адресі токен
+        if (!_confirm.Waits(game)) return;   // тим часом закрили
+        if (offer is null) { _confirm.Close(); Ask(game, false); }
+        else _confirm.Set(offer);
+        Animate();
+    }
+
+    private async void Agreed(Game game, bool remove)
+    {
+        if (_ask is not null || _quiet is not null) return;
+        if (QuietStore(game) is not { } store) { Ask(game, remove); return; }
+        Log.Write($"{(remove ? "Видалення" : "Встановлення")} без вікна: {game.Id}");
+        var quiet = _quiet = new(game, remove);
+        Ready(_games);
+        bool taken = false;
+        try { taken = await (remove ? store.Uninstall(game) : store.Install(game)); }
+        catch (Exception ex) { Log.Write($"{store.Name}: {ex.GetType().Name}"); }
+        if (_quiet != quiet) return;
+        if (taken) quiet.Until = _clock.Elapsed + TimeSpan.FromSeconds(20);
+        else { _quiet = null; Ask(game, remove); }
+    }
 
     private void Remove(Game game)
     {
-        if (game.Remove is null || _ask is not null) return;
-        if (!game.RemoveAsks && (_armed != game.Id || _clock.Elapsed > _armedUntil))
-        {
-            (_armed, _armedUntil) = (game.Id, _clock.Elapsed + TimeSpan.FromSeconds(5));
-            Tell($"{T("Натисніть ще раз, щоб видалити", "Press again to uninstall")}: {game.Name}", 5);
-            return;
-        }
-        _armed = null;
-        Ask(game, true);
+        if (game.Remove is null || _ask is not null || _quiet is not null) return;
+        if (game.RemoveAsks && QuietStore(game) is null) Ask(game, true); else _confirm.Open(game, true);
+        Animate();
     }
 
     private void Ask(Game game, bool remove)
@@ -328,6 +382,7 @@ internal sealed class Home
             Log.Write($"{game.Store}: {ex.Message}");
             Tell($"{game.Store}: {T("не вдалося відкрити", "could not open")}", 5);
         }
+        if (_ask is not null) game.Waiting = $"{T("Підтвердьте у вікні", "Confirm in the window of")} {game.Store}";   // гри з магазину в бібліотеці ще нема
         Ready(_games);
     }
 
@@ -336,6 +391,7 @@ internal sealed class Home
     private void Answered(string why, bool front)
     {
         Log.Write($"Магазин, {why}: {_ask!.Game.Id}");
+        _ask.Game.Waiting = null;
         _ask = null;
         Native.SetTopmost(Handle, false);
         _lively = _clock.Elapsed + TimeSpan.FromMinutes(3);   // файли гри можуть зникати не одразу
@@ -367,9 +423,15 @@ internal sealed class Home
             if (now - ask.Gone > TimeSpan.FromSeconds(1.5)) Answered("вікно закрито", true);
             else if (now - ask.Back > TimeSpan.FromSeconds(2) || (ask.Window == IntPtr.Zero && now - ask.Since > TimeSpan.FromSeconds(120))) Answered("без відповіді", false);
         }
+        if (_quiet is { } quiet && now > quiet.Until)
+        {
+            Log.Write($"Магазин нічого не зробив: {quiet.Game.Id}");
+            _quiet = null;
+            Ask(quiet.Game, quiet.Remove);
+        }
         // Коли спереду гра, не читаємо нічого.
         if (_reading || (!InFront && _ask is null)) return;
-        if (now - _read < TimeSpan.FromSeconds(_ask is not null ? 0.4 : _installing.Count > 0 || now < _lively ? 2 : 15)) return;
+        if (now - _read < TimeSpan.FromSeconds(_ask is not null || _quiet is not null ? 0.4 : _installing.Count > 0 || now < _lively ? 1 : 15)) return;
         (_reading, _read) = (true, now);
         int epoch = _epoch;
         Task.Run(() =>
@@ -390,6 +452,11 @@ internal sealed class Home
         {
             string id = ask.Game.Id;
             if (ask.Remove ? !_installed.Contains(id) : _installing.ContainsKey(id) || _installed.Contains(id)) Answered(ask.Remove ? "видалено" : "підтверджено", true);
+        }
+        if (_quiet is { } quiet && (quiet.Remove ? !_installed.Contains(quiet.Game.Id) : _installing.ContainsKey(quiet.Game.Id) || _installed.Contains(quiet.Game.Id)))
+        {
+            _quiet = null;
+            Ready(_games);
         }
         if (before is not null && !before.SetEquals(_installed))
         {
@@ -490,6 +557,7 @@ internal sealed class Home
     {
         var before = Selected;
         (_hover, _over) = (-1, null);   // тепер керують не мишею
+        _confirm.Hovered = null;
         Current.Hovered = null;
         foreach (var page in _pages.Values) page.Unwheel();
         Act(e);
@@ -507,16 +575,17 @@ internal sealed class Home
             (_hover, _over) = (-1, null);
             return;
         }
-        int menu = Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(p));
-        var over = menu >= 0 ? null : Current.Under(p);
+        int menu = _confirm.IsOpen ? -1 : Array.FindIndex(_menu, m => MenuBox(Array.IndexOf(_menu, m)).Contains(p));
+        var over = menu >= 0 ? null : Top.Under(p);
         bool moved = menu != _hover || !Equals(over?.Id, _over?.Id);
         if (moved && (menu >= 0 || over is not null)) Sounds.Move();
         (_hover, _over) = (menu, over);
-        Current.Hovered = over?.Id;
+        Current.Hovered = _confirm.IsOpen ? null : over?.Id;
+        _confirm.Hovered = _confirm.IsOpen ? over?.Id : null;
         if (moved) _surface.InvalidateVisual();
     }
 
-    private (PageId, bool, int, object, int?) Selected => (_page, _inMenu, _item, Current.Selection, _power is null ? null : _powerItem);
+    private (PageId, bool, int, object, int?) Selected => (_page, _inMenu, _item, Top.Selection, _power is null ? null : _powerItem);
 
     // ---------- живлення ----------
 
@@ -562,6 +631,7 @@ internal sealed class Home
     private void Act(PadEvent e)
     {
         if (_power is not null) { DoPower(e); Animate(); return; }
+        if (_confirm.IsOpen) { _confirm.Do(e); Animate(); return; }
         if (e is PadEvent.PageLeft or PadEvent.PageRight) Go(e == PadEvent.PageLeft ? PageId.Home : PageId.Apps);
         else if (_inMenu) DoMenu(e);
         else
@@ -604,6 +674,7 @@ internal sealed class Home
             Animate();
             return;
         }
+        if (_confirm.IsOpen) { _confirm.Click(p); _confirm.Hovered = null; Animate(); return; }
         for (int i = 0; i < _menu.Length; i++) if (MenuBox(i).Contains(p)) { Open(_menu[i]); Animate(); return; }
         if (Side ? p.X < 86 * _k : p.Y < 96 * _k) return;
         _inMenu = false;
@@ -626,8 +697,9 @@ internal sealed class Home
         double dt = Math.Min((_clock.Elapsed - _last).TotalSeconds, 0.05) * Themes.Current.Speed;
         _last = _clock.Elapsed;
         if (drift) _drift += dt;
-        foreach (var (id, page) in _pages) page.Focused = id == _page && !_inMenu && !Input.Mouse && _power is null;
-        bool moving = Current.Step(dt);
+        foreach (var (id, page) in _pages) page.Focused = id == _page && !_inMenu && !Input.Mouse && _power is null && !_confirm.IsOpen;
+        _confirm.Focused = !Input.Mouse && _power is null;
+        bool moving = Current.Step(dt) | _confirm.Step(dt);
         if (_turn < 1) { _pages[_from].Step(dt); _turn = Math.Min(_turn + dt / 0.32, 1); moving = true; }
 
         if (_hereSide != Side) (_here, _hereSide) = (new(), Side);   // інша тема: риска тепер в іншому напрямку
@@ -695,14 +767,15 @@ internal sealed class Home
         else Current.Draw(dc);
 
         // Після прокрутки чи переходу під мишею може бути вже інше.
-        if (_turn >= 1 && _over is not null && _mouse is { } at && Current.Under(at) is { } over) { dc.PushOpacity(0.12); dc.DrawRoundedRectangle(Fore, null, over.Box, over.Radius, over.Radius); dc.Pop(); }
+        if (_turn >= 1 && !_confirm.IsOpen && _over is not null && _mouse is { } at && Current.Under(at) is { } over) { dc.PushOpacity(0.12); dc.DrawRoundedRectangle(Fore, null, over.Box, over.Radius, over.Radius); dc.Pop(); }
         _batteriesLeft = DrawBatteries(dc, _w - 44 * _k, 80 * _k, 14 * _k);
         DrawMenu(dc);
         Write(dc, DateTime.Now.ToString("HH:mm"), _w - 42 * _k, 26 * _k, 38 * _k, Fore, Font, right: true);
         // Під підказками вміст, що йде нижче, гасне: інакше їх не прочитати.
         if (Current.More && _page != PageId.Settings) dc.DrawRectangle(_hintShade, null, new Rect(Side ? 86 * _k : 0, _h - 110 * _k, _w, 110 * _k));
         Current.DrawOver(dc);
-        Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Current.Hints);
+        _confirm.Draw(dc);
+        Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Top.Hints);
         if (_powerShown > 0.01) DrawPower(dc);
         if (_messageShown > 0.01) DrawMessage(dc);
     }

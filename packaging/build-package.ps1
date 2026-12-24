@@ -35,6 +35,11 @@ Remove-Item -LiteralPath $config
 
 dotnet publish (Join-Path $root 'src\PadHome') -c Release -o $Out --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'Збірка не вдалася' }
+foreach ($store in Get-ChildItem (Join-Path $root 'stores') -Directory) {
+    dotnet build $store.FullName -c Release --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw "Модуль $($store.Name) не зібрався" }
+}
+Copy-Item (Join-Path $root 'src\PadHome\bin\Release\net10.0-windows10.0.22621.0\modules') $Out -Recurse
 # Опис для налагодження користувачеві не потрібен.
 Remove-Item -Path (Join-Path $Out '*.pdb')
 Write-Output "Готово: $Out"

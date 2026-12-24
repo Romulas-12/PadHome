@@ -15,8 +15,9 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build PadHome.slnx -c Release
       - run: dotnet run --no-build -c Release --project tests/PadHome.Tests
-      - run: dotnet publish src/PadHome -c Release -o publish
+      - run: ./packaging/build-package.ps1
+        shell: pwsh
       - uses: actions/upload-artifact@v7
         with:
           name: PadHome
-          path: publish
+          path: package

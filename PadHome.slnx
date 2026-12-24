@@ -1,5 +1,7 @@
 <Solution>
   <Project Path="src/PadHome/PadHome.csproj" />
+  <Project Path="stores/Steam/PadHome.Store.Steam.csproj" />
+  <Project Path="stores/BattleNet/PadHome.Store.BattleNet.csproj" />
   <Project Path="tools/IconMaker/IconMaker.csproj" />
   <Project Path="tests/PadHome.Tests/PadHome.Tests.csproj" />
 </Solution>

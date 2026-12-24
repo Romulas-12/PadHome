@@ -120,7 +120,8 @@ internal abstract class Page(double width, double height, double k)
             double s = Math.Min(box.Width * 0.8 / logo.Width, box.Height * 0.42 / logo.Height), w = logo.Width * s, h = logo.Height * s;
             dc.DrawImage(logo, new Rect(box.X + (box.Width - w) / 2, box.Bottom - box.Width * 0.08 - h, w, h));
         }
-        if (!plain) Uninstalled(dc, box, game);
+        if (!plain && game.Price is { } price && game.State is null) Tag(dc, box, price); else if (!plain) Uninstalled(dc, box, game);
+        if (game.Shared is { } lender) Family(dc, box, lender);
         dc.Pop();
     }
 
@@ -141,10 +142,10 @@ internal abstract class Page(double width, double height, double k)
     protected enum Act { Play, Favorite, Store, Remove }
 
     /// <summary>Видалення останнє, щоб не натиснути його замість «Грати».</summary>
-    protected static Act[] Acts(Game g) => [Act.Play, Act.Favorite, .. g.Page is null ? Array.Empty<Act>() : [Act.Store], .. g.Remove is null || !g.Installed || g.Waiting ? Array.Empty<Act>() : [Act.Remove]];
+    protected static Act[] Acts(Game g) => g.Price is not null ? [Act.Play, Act.Store] : [Act.Play, Act.Favorite, .. g.Page is null ? Array.Empty<Act>() : [Act.Store], .. g.Remove is null || !g.Installed || g.Waiting is not null ? Array.Empty<Act>() : [Act.Remove]];
 
     /// <summary>Порожньо, поки гра встановлюється: тоді головна кнопка лише показує перебіг.</summary>
-    protected static string Verb(Game g) => g.State is not null || g.Waiting ? "" : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
+    protected static string Verb(Game g) => g.State is not null || g.Waiting is not null ? "" : g.Price is { Ready: false } ? g.Price.Soon ? T("Переглянути", "View") : T("Придбати", "Buy") : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
 
     protected static string Caption(Game g, Act act) => act switch
     {
@@ -155,15 +156,15 @@ internal abstract class Page(double width, double height, double k)
     };
 
     /// <summary>Що відбувається з грою; порожньо, якщо нічого особливого.</summary>
-    protected static string Going(Game g) => g.Waiting ? $"{T("Підтвердьте у вікні", "Confirm in the window of")} {g.Store}" : g.State?.Line ?? "";
+    protected static string Going(Game g) => g.Waiting ?? g.State?.Line ?? "";
 
     protected void MainButton(DrawingContext dc, Game game, Rect b, double size)
     {
         double round = Math.Min(Round(39), 39 * K);
         bool busy = Verb(game).Length == 0;
         dc.DrawRoundedRectangle(busy ? PanelGlass : ButtonFill, busy ? new Pen(Focus, 1.5 * K) : null, b, round, round);
-        var text = busy ? Layout(game.Waiting ? T("Чекаю…", "Waiting…") : game.State!.Short, 26 * K, Fore, Font, 0, 1) : Layout(Verb(game), size * K, ButtonInk, Font, 0, 1);
-        double up = busy && !game.Waiting && game.State!.Part is not null ? 5 * K : 0;
+        var text = busy ? Layout(game.Waiting is not null ? T("Чекаю…", "Waiting…") : game.State!.Short, 26 * K, Fore, Font, 0, 1) : Layout(Verb(game), size * K, ButtonInk, Font, 0, 1);
+        double up = busy && game.Waiting is null && game.State!.Part is not null ? 5 * K : 0;
         dc.DrawText(text, new Point(b.X + (b.Width - text.Width) / 2, b.Y + (b.Height - text.Height) / 2 - up));
         if (up > 0) Bar(dc, new Rect(b.X + 34 * K, b.Bottom - 17 * K, b.Width - 68 * K, 5 * K), game.State!.Part!.Value);
     }
@@ -177,6 +178,42 @@ internal abstract class Page(double width, double height, double k)
     private static readonly Brush BarBack = Frozen(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)));
 
     protected static string ActGlyph(Game g, Act act) => act switch { Act.Store => "\uE719", Act.Remove => "\uE74D", _ => g.Favorite ? "\uEB52" : "\uEB51" };
+
+    /// <summary>Ціна на плитці гри з магазину.</summary>
+    private void Tag(DrawingContext dc, Rect box, Price price)
+    {
+        if (price.Text.Length == 0) return;
+        var off = price is { Discount: > 0, Soon: false, Free: false } ? Layout($"−{price.Discount} %", 15 * K, Cheaper, Font, 0, 1) : null;
+        var text = Layout(price.Text, 15 * K, White, Font, box.Width - 40 * K, 1);
+        double gap = off is null ? 0 : off.Width + 8 * K;
+        var pill = new Rect(box.X + 8 * K, box.Y + 8 * K, text.Width + gap + 24 * K, 30 * K);
+        dc.DrawRoundedRectangle(CoverShadeSolid, null, pill, 15 * K, 15 * K);
+        if (off is not null) dc.DrawText(off, new Point(pill.X + 12 * K, pill.Y + (pill.Height - off.Height) / 2));
+        dc.DrawText(text, new Point(pill.X + 12 * K + gap, pill.Y + (pill.Height - text.Height) / 2));
+    }
+
+    protected static readonly Brush Cheaper = Frozen(new SolidColorBrush(Color.FromRgb(0x7B, 0xD8, 0x8F)));
+
+    /// <summary>Позначка сімейного доступу: ліворуч, бо праворуч стоять сердечко й значок завантаження.</summary>
+    protected void Family(DrawingContext dc, Rect box, Lender lender)
+    {
+        double r = Math.Min(20 * K, box.Width * 0.14);
+        var center = new Point(box.X + r + 10 * K, box.Y + r + 10 * K);
+        if (lender.Face is { } face && Covers.Get(face) is { } picture)
+        {
+            var at = new Rect(center.X - r, center.Y - r, 2 * r, 2 * r);
+            dc.PushClip(new EllipseGeometry(center, r, r));
+            Picture(dc, face, picture, at);
+            dc.Pop();
+            dc.DrawEllipse(null, new Pen(White, 2 * K), center, r, r);
+            return;
+        }
+        dc.DrawEllipse(CoverShadeSolid, null, center, r, r);
+        Write(dc, "\uE77B", center.X, center.Y - r * 0.5, r, White, Glyphs, center: true);
+    }
+
+    /// <summary>«Steam · Ділиться Олена».</summary>
+    protected static string From(Game g) => g.Shared is not { } lender ? g.Store : $"{g.Store}   ·   {(lender.Name.Length > 0 ? $"{T("Ділиться", "Shared by")} {lender.Name}" : T("Сімейний доступ", "Family sharing"))}";
 
     /// <summary>Перебіг унизу обкладинки.</summary>
     private void Installing(DrawingContext dc, Rect box, InstallState state)

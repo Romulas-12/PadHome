@@ -8,9 +8,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ApplicationIcon>PadHome.ico</ApplicationIcon>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
+    <!-- Незмінна: модулі магазинів, зібрані з іншою версією PadHome, мають її знаходити. Сумісність каже StoreContract. -->
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PadHome.Store.Steam" />
+    <InternalsVisibleTo Include="PadHome.Store.BattleNet" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
     <Resource Include="PadHome.ico" />

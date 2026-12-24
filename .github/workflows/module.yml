@@ -1,0 +1,38 @@
+# Випуск одного модуля магазину без самої PadHome: тег steam-v1.0.1 чи battlenet-v1.0.1.
+name: module
+on:
+  push:
+    tags: ['*-v*']
+permissions:
+  contents: write
+jobs:
+  module:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build PadHome.slnx -c Release
+      - run: dotnet run --no-build -c Release --project tests/PadHome.Tests
+      - name: release
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $id, $version = $env:TAG -split '-v', 2
+          $store = Get-ChildItem stores -Directory | Where-Object Name -eq $id
+          if (-not $store) { throw "No module $id" }
+          $name = "PadHome.Store.$($store.Name)"
+          $actual = ([xml](Get-Content "stores/$($store.Name)/$name.csproj" -Raw)).SelectSingleNode('//Version').InnerText
+          if ($version -ne $actual) { throw "Tag $env:TAG, but the module version is $actual" }
+          $contract = [regex]::Match((Get-Content src/PadHome/Stores/Modules.cs -Raw), 'class StoreContract \{ public const int Version = (\d+);').Groups[1].Value
+          if (-not $contract) { throw 'No contract number' }
+          $notes = [regex]::Match((Get-Content "stores/$($store.Name)/CHANGELOG.md" -Raw), "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
+          if (-not $notes) { throw "The changelog of the module has no section $version" }
+          Set-Content notes.md $notes
+          $file = "$name-$version-c$contract.dll"
+          Copy-Item "src/PadHome/bin/Release/net10.0-windows10.0.22621.0/modules/$name.dll" $file
+          # Не «latest»: за цією позначкою PadHome шукає власні оновлення.
+          gh release create $env:TAG $file --verify-tag --latest=false --title "$($store.Name) $version" --notes-file notes.md

@@ -9,14 +9,17 @@ namespace PadHome;
 /// <summary>Нові версії з GitHub. Перевіряє сам, але встановлює лише на прохання користувача.</summary>
 internal static class Updates
 {
-    private const string Latest = "https://api.github.com/repos/Romulas-12/PadHome/releases/latest";
+    private const string Releases = "https://api.github.com/repos/Romulas-12/PadHome/releases", Latest = Releases + "/latest";
     private static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "PadHome");
     private static readonly HttpClient Client = MakeClient();
     private static int _busy;
 
-    public static Version Current { get; } = typeof(Updates).Assembly.GetName().Version is { } v ? new(v.Major, v.Minor, v.Build) : new(0, 0, 0);
+    public static Version Current { get; } = Version.TryParse(System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyFileVersionAttribute>(typeof(Updates).Assembly)?.Version, out var v) ? new(v.Major, v.Minor, v.Build) : new(0, 0, 0);
     /// <summary>Новіша за поточну.</summary>
     public static Release? Available { get; private set; }
+    private static Dictionary<string, ModuleRelease> _modules = [];
+    /// <summary>Новіший за завантажений модуль цього магазину.</summary>
+    public static ModuleRelease? ModuleFor(IStore store) => _modules.TryGetValue(store.Id, out var r) && r.Version > Modules.Of(store)?.Version && ModuleFiles.Tries(Path.Combine(Modules.Root, r.Id, r.Version.ToString(), r.File + ".dll")) < ModuleFiles.MaxTries ? r : null;
     public static DateTime? CheckedAt { get; private set; }
     public static string Status { get; private set; } = "";
     public static bool Busy => _busy != 0;
@@ -41,6 +44,8 @@ internal static class Updates
         if (response.StatusCode != System.Net.HttpStatusCode.NotFound) response.EnsureSuccessStatusCode();   // 404: випусків ще не було
         var release = response.IsSuccessStatusCode ? Release.Parse(await response.Content.ReadAsStringAsync()) : null;
         Available = release?.Version > Current ? release : null;
+        // Модулі магазинів мають власні випуски, не позначені як останні.
+        _modules = ModuleRelease.Parse(await Client.GetStringAsync(Releases + "?per_page=50"), StoreContract.Version);
         CheckedAt = DateTime.Now;
         Status = "";
         if (Available is not null) Log.Write($"Доступна версія {Available.Version}");
@@ -81,6 +86,24 @@ internal static class Updates
             if (!result.IsRegistered) throw new InvalidOperationException($"{result.ExtendedErrorCode?.HResult:X8} {result.ErrorText}");
         }
         finally { try { File.Delete(archive); } catch (IOException) { } }
+    });
+
+    /// <summary>Ставить новий модуль і перезапускає PadHome. Права на теку програми не потрібні: модулі лежать у даних користувача.</summary>
+    public static void InstallModule(ModuleRelease release, Action close) => Run(async () =>
+    {
+        Status = Lang.T("Завантажую…", "Downloading…");
+        Changed?.Invoke();
+        using var response = await Client.GetAsync(release.Address, HttpCompletionOption.ResponseHeadersRead);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > release.Size) throw new InvalidDataException("файл більший, ніж має бути");
+        var path = release.Place(await response.Content.ReadAsByteArrayAsync(), Modules.Root);
+        if (Modules.VersionOf(path) != release.Version) { File.Delete(path); throw new InvalidDataException("у файлі інша версія модуля"); }
+        Log.Write($"Модуль {release.Id}: встановлено {release.Version}");
+        Status = Lang.T("PadHome зараз перезапуститься…", "PadHome will restart now…");
+        Changed?.Invoke();
+        if (Native.Packaged) RestartLater();
+        else StartOutside($"powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Sleep 3; Start-Process '{Environment.ProcessPath!.Replace("'", "''")}'\"");
+        close();
     });
 
     /// <summary>

@@ -1,7 +1,7 @@
 namespace PadHome;
 
 /// <summary>
-/// Магазин ігор. Щоб додати новий, досить написати такий клас і вписати його в Stores.All.
+/// Магазин ігор. Щоб додати новий, досить зробити в stores проєкт PadHome.Store.Назва з таким класом: PadHome сама його знайде.
 /// Модуль лише читає файли магазину й просить його щось відкрити; вхід, покупки, підтвердження встановлення й видалення лишаються в самому магазині.
 /// </summary>
 internal interface IStore
@@ -42,7 +42,7 @@ internal sealed record ClientWindow(string Folder, string? Exe, Func<string?, bo
 
 internal static class Stores
 {
-    public static readonly IStore[] All = [new SteamStore(), new BattleNetStore()];
+    public static readonly IStore[] All = Modules.Load();
 
     /// <summary>Підключені модулі, чий магазин встановлено.</summary>
     public static IEnumerable<IStore> Active => All.Where(s => IsOn(s) && s.Client is not null);

@@ -8,7 +8,7 @@ A home screen and Start for Windows 11 that you drive with a DualSense controlle
 
 ## What it does
 
-- **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game. The plus tile opens all games of your accounts, with search; installing and uninstalling is confirmed in the window of the store, and PadHome shows the progress.
+- **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game. The plus tile opens all games of your accounts, with search; PadHome installs and uninstalls Steam games itself if you are signed in, through the same requests Steam's site uses for remote installs; otherwise you confirm in the window of the store. PadHome shows the progress.
 - **Power:** sleep, restart, shut down, switch user and sign out from the top right corner. In Xbox mode Windows has its own power menu, so PadHome hides this one.
 - **Stores:** the Steam store opens in Big Picture. Battle.net has no controller support, so there the right stick moves the cursor, R2 clicks, the left stick scrolls, △ opens the touch keyboard and ○ is Esc. Signing in and buying always happen in the stores themselves.
 - **Start:** tiles for the installed apps, with your pinned ones first.
@@ -55,9 +55,9 @@ dotnet run --project src/PadHome
 
 PadHome opens the home screen. `--background` only waits for the PS button; `--open-start` opens Start. To quit, choose Quit PadHome in the power menu.
 
-Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. If you sign in to a store (Settings → Stores, optional), you do it on the store's own page in Microsoft Edge WebView2. PadHome does not read or store the password. The sign-in stays in a browser profile that Windows encrypts for your user, the list of games in `accounts`, and Sign out erases both. The list is read again twice a day and when you open all games.
+Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. If you sign in to a store (Settings → Stores, optional), you do it on the store's own page in Microsoft Edge WebView2. PadHome does not read or store the password. The sign-in stays in a browser profile that Windows encrypts for your user, the list of games in `accounts`, and Sign out erases both. The list is read again twice a day and when you open all games. When you are signed in, what you type in the search of games is also sent to the Steam store, together with your Windows country for the prices; the menu of the store turns that off.
 
-Otherwise PadHome goes online for two things: it downloads artwork of your games, once, from the image servers of Steam and Blizzard (`--no-downloads` turns that off), and twice a day it asks GitHub for a new version (`--no-updates` turns that off). It installs an update only when you press Update.
+Otherwise PadHome goes online for two things: it downloads artwork of your games, once, from the image servers of Steam and Blizzard (`--no-downloads` turns that off), and twice a day it asks GitHub for new versions of itself and its store modules (`--no-updates` turns that off). It installs an update only when you press Update.
 
 ## Game libraries
 

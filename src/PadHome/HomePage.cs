@@ -271,6 +271,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             var cover = Covers.Get(game) ?? game.Hero;
             Picture(dc, game, cover, box, game.CoverFocus, 0.3);
             Uninstalled(dc, box, game);
+            if (game.Shared is { } lender) Family(dc, box, lender);
             if (cover is null && game.Icon is { } icon) { double side = box.Height * 0.5; dc.DrawImage(icon, new Rect(box.X + (box.Width - side) / 2, box.Y + (box.Height - side) / 2, side, side)); }
             dc.Pop();
         }
@@ -319,7 +320,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             var name = Layout(game.Name, 50 * K, Fore, Font, 1000 * K, 1);
             dc.DrawText(name, new Point(Left * K, bottom - name.Height));
         }
-        Write(dc, $"{game.Store}   ·   {About(game)}", Left * K, y + 160 * K, 19 * K, Fore, Font);
+        Write(dc, $"{From(game)}   ·   {About(game)}", Left * K, y + 160 * K, 19 * K, Fore, Font);
         var button = ButtonBox(s, 0);
         MainButton(dc, game, button, 34);
         var acts = Acts(game);

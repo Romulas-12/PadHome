@@ -30,7 +30,7 @@ internal static class Accounts
     public static IEnumerable<IAccountStore> Available => Stores.Active.OfType<IAccountStore>();
 
     public static string Folder(IStore store) => Path.Combine(Root, store.Id);
-    private static string Profile(IStore store) => Path.Combine(Folder(store), "web");
+    public static string Profile(IStore store) => Path.Combine(Folder(store), "web");
     private static string FileOf(IStore store) => Path.Combine(Folder(store), "games.json");
 
     public static State Of(IStore store)

@@ -1,0 +1,10 @@
+<Project>
+  <ItemGroup>
+    <!-- PadHome уже запущений, коли завантажує модуль, тож копії не треба. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\PadHome\PadHome.csproj" Private="false" />
+  </ItemGroup>
+  <!-- Після збірки модуль стає поруч із PadHome, щоб його можна було запустити просто з bin. -->
+  <Target Name="PutNextToPadHome" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(MSBuildThisFileDirectory)..\src\PadHome\bin\$(Configuration)\$(TargetFramework)\modules" />
+  </Target>
+</Project>

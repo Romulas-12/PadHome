@@ -31,16 +31,35 @@ internal sealed record Game(string Id, string Name, string Store, Action Launch)
     public Action? Page { get; init; }
     /// <summary>Просить магазин видалити гру; null, якщо модуль цього не вміє.</summary>
     public Action? Remove { get; init; }
-    /// <summary>Магазин сам перепитує перед видаленням. Якщо не певні, перепитує PadHome.</summary>
+    /// <summary>Магазин сам перепитує перед видаленням. Інакше питає PadHome.</summary>
     public bool RemoveAsks { get; init; }
+    /// <summary>Не null, якщо гри нема на акаунті: її знайдено в магазині.</summary>
+    public Price? Price { get; init; }
+    /// <summary>Не null, якщо гра належить не користувачеві: нею ділиться хтось із сім'ї.</summary>
+    public Lender? Shared { get; set; }
     /// <summary>Байтів на диску; нуль, якщо невідомо.</summary>
     public long Size { get; init; }
     /// <summary>Не null, поки магазин встановлює гру.</summary>
     public InstallState? State { get; set; }
-    /// <summary>Магазин чекає, що користувач підтвердить встановлення чи видалення.</summary>
-    public bool Waiting { get; set; }
+    /// <summary>Чого саме чекаємо від магазину чи користувача; null, якщо нічого.</summary>
+    public string? Waiting { get; set; }
     /// <summary>Вікно магазину, яке з'являється під час запуску й яке варто сховати.</summary>
     public ClientWindow? Client { get; init; }
+}
+
+/// <param name="Name">Порожньо, якщо магазин не сказав, чия гра.</param>
+/// <param name="Face">Аватар завантажується так само, як обкладинки.</param>
+internal sealed record Lender(string Name, Game? Face);
+
+/// <param name="Now">Готовий напис; порожньо, якщо магазин ціни не назвав.</param>
+/// <param name="Was">Ціна без знижки.</param>
+/// <param name="Soon">Ще не вийшла.</param>
+internal sealed record Price(string Now, string Was, int Discount, bool Free, bool Soon)
+{
+    public string Text => Soon ? T("Скоро вийде", "Coming soon") : Free ? T("Безкоштовно", "Free") : Now;
+    /// <summary>Можна одразу встановити.</summary>
+    public bool Ready => Free && !Soon;
+    private static string T(string uk, string en) => Lang.T(uk, en);
 }
 
 /// <summary>Ігри з усіх увімкнених магазинів, їхні картинки й час останнього запуску.</summary>

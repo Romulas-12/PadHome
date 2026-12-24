@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text.Json;
 
+[assembly: PadHome.StoreModule(PadHome.StoreContract.Version, 2)]
+
 namespace PadHome;
 
 internal sealed class BattleNetStore : IAccountStore

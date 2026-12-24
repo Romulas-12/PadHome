@@ -2,6 +2,24 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.0
+
+### Українською
+- Ігри Steam встановлюються й видаляються без вікон Steam: підтвердження питає сам PadHome і показує, скільки місця треба й скільки вільно. Для цього потрібен вхід у Steam; для сімейних ігор вікно Steam лишається
+- Точні відсотки й час до кінця завантаження
+- На іграх сімейного доступу видно аватар та ім'я того, хто ними ділиться
+- Пошук показує й ігри з магазину Steam, яких у вас нема, з цінами; безкоштовну можна встановити, для платної відкриється сторінка в Steam. Вимикається в меню магазину
+- Модулі Steam і Battle.net оновлюються окремо від PadHome, у меню магазину
+- Перед видаленням гри з будь-якого магазину PadHome перепитує, і спершу вибрано «Скасувати»
+
+### English
+- Steam games are installed and uninstalled without Steam's windows: PadHome asks itself and shows the space needed and free. This needs the Steam sign-in; family games still open Steam's window
+- Exact progress and time left of a download
+- Family shared games show the avatar and name of the person who shares them
+- Search also shows games of the Steam store you do not have, with prices; a free one can be installed, a paid one opens its page in Steam. It can be turned off in the menu of the store
+- The Steam and Battle.net modules update separately from PadHome, in the menu of the store
+- PadHome asks before uninstalling a game of any store, with Cancel chosen first
+
 ## 0.3.0
 
 ### Українською

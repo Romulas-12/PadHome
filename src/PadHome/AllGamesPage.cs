@@ -14,6 +14,11 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private enum Zone { Top, Grid }
 
     private List<Game> _all = [], _shown = [];
+    // Під своїми іграми стоять знайдені в магазині; _items: усе, що на екрані, підряд.
+    private List<Game> _found = [], _items = [];
+    private bool _looking, _missed;
+    private string _asked = "";
+    private CancellationTokenSource? _search;
     private string _query = "";
     private string? _store;            // назва магазину; null: усі
     private Zone _zone = Zone.Grid;
@@ -32,8 +37,8 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private string[] _stores = [], _chips = [];
     private double[] _widths = [];
     private int Tops => Empty ? 0 : _stores.Length > 1 ? 2 + _stores.Length : 1;
-    private int Count => Empty ? SignedOut.Length : _shown.Count;
-    private Game? Chosen => Empty ? null : _open ?? _shown.ElementAtOrDefault(_index);
+    private int Count => Empty ? SignedOut.Length : _items.Count;
+    private Game? Chosen => Empty ? null : _open ?? _items.ElementAtOrDefault(_index);
 
     public override Game? Backdrop => null;
     public override object Selection => (_zone, _index, _top, _open?.Id, _button);
@@ -41,16 +46,16 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         _typing ? [("○", T("Сховати клавіатуру", "Hide the keyboard"))]
         : _open is { } o ? [.. Caption(o, Acts(o).ElementAtOrDefault(_button)) is { Length: > 0 } does ? [("✕", does)] : Array.Empty<(string, string)>(), ("○", T("Назад", "Back"))]
         : Empty ? [("✕", T("Увійти", "Sign in")), ("○", T("Назад", "Back"))]
-        : [("✕", T("Відкрити", "Open")), .. Chosen is { } c && _zone == Zone.Grid ? [("□", c.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"))] : Array.Empty<(string, string)>(),
+        : [("✕", T("Відкрити", "Open")), .. Chosen is { Price: null } c && _zone == Zone.Grid ? [("□", c.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"))] : Array.Empty<(string, string)>(),
             ("△", T("Пошук", "Search")), ("○", _query.Length > 0 ? T("Очистити пошук", "Clear the search") : T("Назад", "Back"))];
 
     public void Fill(List<Game> games)
     {
-        var chosen = _shown.ElementAtOrDefault(_index)?.Id;
+        var chosen = _items.ElementAtOrDefault(_index)?.Id;
         _all = [.. games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
         _stores = [.. _all.Select(g => g.Store).Distinct()];
         if (_store is not null && !_stores.Contains(_store)) _store = null;
-        if (_open is { } open) _open = _all.FirstOrDefault(g => g.Id == open.Id);
+        if (_open is { } open) _open = _all.Concat(_found).FirstOrDefault(g => g.Id == open.Id);
         if (_open is { } still) _button = Math.Min(_button, Acts(still).Length - 1);
         Filter(chosen);
     }
@@ -60,9 +65,11 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         var fits = GameSearch.Best([.. _all.Select(g => g.Name), .. _all.Select(g => g.Alias).Where(a => a.Length > 0)], _query);
         var found = _all.Where(g => fits(g.Name) || (g.Alias.Length > 0 && fits(g.Alias))).ToList();
         _shown = [.. found.Where(g => _store is null || g.Store == _store)];
+        var known = _all.Select(g => g.Id).ToHashSet();
+        _items = [.. _shown, .. _found.Where(g => !known.Contains(g.Id) && (_store is null || g.Store == _store))];
         _chips = ["", $"{T("Усі", "All")} {found.Count}", .. _stores.Select(s => $"{s} {found.Count(g => g.Store == s)}")];
         _widths = [.. _chips.Select(c => Layout(c, 17 * K, Fore, Font, 0, 1).Width + 44 * K)];
-        _index = Math.Max(keep is null ? 0 : _shown.FindIndex(g => g.Id == keep), 0);
+        _index = Math.Max(keep is null ? 0 : _items.FindIndex(g => g.Id == keep), 0);
         _top = Math.Clamp(_top, 0, Math.Max(Tops - 1, 0));
         if (_zone == Zone.Grid && Count == 0 && Tops > 0) (_zone, _top) = (Zone.Top, 0);
     }
@@ -71,7 +78,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private bool _writing;
 
     public override void Enter() { _writing = false; (_query, _store, _zone, _open, _scroll) = ("", null, Zone.Grid, null, 0); Filter(); Accounts.RefreshOld(TimeSpan.FromMinutes(10)); }
-    public override void Exit() => StopTyping();
+    public override void Exit() { StopTyping(); Forget(); }
 
     // ---------- пошук ----------
 
@@ -90,7 +97,46 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         _query = query;
         Unwheel();
         _zone = Zone.Grid;
+        if (query.Trim().Length < 3) Forget();
         Filter();
+        Look();
+    }
+
+    // ---------- пошук у магазині ----------
+
+    private static ISearchStore[] Shops => [.. Accounts.Available.OfType<ISearchStore>().Where(s => s.CanSearch)];
+    private bool Shopping => !Empty && (_looking || _missed || _items.Count > _shown.Count);
+
+    private void Forget() { _search?.Cancel(); (_search, _looking, _missed, _asked) = (null, false, false, ""); _found = []; }
+
+    /// <summary>Питає магазини, коли перестали друкувати: не кожна літера варта запиту.</summary>
+    private async void Look()
+    {
+        string query = _query.Trim();
+        if (query.Length < 3 || query == _asked) return;
+        _search?.Cancel();
+        var shops = Shops;
+        if (shops.Length == 0) return;
+        var search = _search = new CancellationTokenSource();
+        _asked = query;
+        try
+        {
+            await Task.Delay(500, search.Token);
+            (_looking, _missed) = (true, false);
+            redraw();
+            var found = new List<Game>();
+            foreach (var shop in shops)
+            {
+                try { found.AddRange(await shop.Search(query, search.Token)); }
+                catch (Exception ex) when (ex is not OperationCanceledException || !search.IsCancellationRequested) { Log.Write($"Пошук у {shop.Name}: {ex.GetType().Name}"); }
+            }
+            if (search.IsCancellationRequested) return;
+            var chosen = _items.ElementAtOrDefault(_index)?.Id;
+            (_found, _looking, _missed) = (found, false, found.Count == 0);
+            Filter(chosen);
+            redraw();
+        }
+        catch (OperationCanceledException) { }
     }
 
     private void StartTyping()
@@ -122,7 +168,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
                 case PadEvent.Right: _button = Math.Min(_button + 1, Acts(open).Length - 1); break;
                 case PadEvent.Accept: Press(open, _button); break;
                 case PadEvent.More when open.State is not null: page(open); break;
-                case PadEvent.Close: favorite(open); break;
+                case PadEvent.Close when open.Price is null: favorite(open); break;
                 case PadEvent.Back: _open = null; break;
             }
             return Leave.Stay;
@@ -135,15 +181,16 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
             case PadEvent.More: StartTyping(); break;
             case PadEvent.Accept when _zone == Zone.Top: PressTop(_top); break;
             case PadEvent.Accept when Count > 0: Choose(_index); break;
-            case PadEvent.Close when _zone == Zone.Grid && Chosen is { } game: favorite(game); break;
+            case PadEvent.Close when _zone == Zone.Grid && Chosen is { Price: null } game: favorite(game); break;
             case PadEvent.Up when _zone == Zone.Top: return Edge(Move.Up);
             case PadEvent.Down when _zone == Zone.Top: if (Count > 0) _zone = Zone.Grid; break;
             case PadEvent.Left when _zone == Zone.Top: if (_top == 0) return Edge(Move.Left); _top--; break;
             case PadEvent.Right when _zone == Zone.Top: _top = Math.Min(_top + 1, Tops - 1); break;
-            case PadEvent.Up when _index < Columns: if (Tops == 0) return Edge(Move.Up); _zone = Zone.Top; break;
+            case PadEvent.Up when Row(_index) == 0: if (Tops == 0) return Edge(Move.Up); _zone = Zone.Top; break;
             case PadEvent.Up or PadEvent.Down or PadEvent.Left or PadEvent.Right:
-                var next = GridMove.Go(_index, e switch { PadEvent.Up => Move.Up, PadEvent.Down => Move.Down, PadEvent.Left => Move.Left, _ => Move.Right }, Count, Columns);
-                if (next is not { } at) return Edge(Move.Left);
+                var move = e switch { PadEvent.Up => Move.Up, PadEvent.Down => Move.Down, PadEvent.Left => Move.Left, _ => Move.Right };
+                int at = Grid.Go(_index, move);
+                if (at == _index && move == Move.Left) return Edge(Move.Left);
                 _index = at;
                 break;
         }
@@ -162,7 +209,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private void Choose(int i)
     {
         (_index, _writing) = (i, false);
-        if (Empty) Accounts.SignIn(SignedOut[i]); else (_open, _button) = (_shown[i], 0);
+        if (Empty) Accounts.SignIn(SignedOut[i]); else (_open, _button) = (_items[i], 0);
     }
 
     private void Press(Game game, int button)
@@ -232,16 +279,29 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private Rect Box(int i)
     {
         if (Empty) return Place(Left + i * 330, 340, 300, 170);
-        var r = Place(Left + i % Columns * PitchX, GridTop + i / Columns * PitchY, CoverW, CoverH);
+        var r = Spot(i);
         r.Y -= _scroll;
         return r;
+    }
+
+    private TileGrid Grid => new(Empty ? [Count] : [_shown.Count, _items.Count - _shown.Count], Columns);
+    private int Row(int i) => Count == 0 ? 0 : Grid.Place(i).Row;
+    /// <summary>Де закінчуються свої ігри; якщо їх нема, лишається рядок для пояснення.</summary>
+    private double OwnEnd => GridTop + (_shown.Count == 0 ? 84 : ((_shown.Count - 1) / Columns + 1) * PitchY);
+
+    /// <summary>Місце плитки без прокрутки.</summary>
+    private Rect Spot(int i)
+    {
+        bool mine = i < _shown.Count;
+        int at = mine ? i : i - _shown.Count;
+        return Place(Left + at % Columns * PitchX, (mine ? GridTop : OwnEnd + 54) + at / Columns * PitchY, CoverW, CoverH);
     }
 
     private Rect CardBox => Place((1600 - 940) / 2.0, 250, 940, 360);
     private Rect ButtonBox(int i) => i == 0 ? Place(620, 486, 270, 78) : Place(620 + 290 + (i - 1) * 94, 486, 78, 78);
 
-    protected override (double At, double End) Scrolled => (_scroll, Empty || Count == 0 ? 0 : Math.Max(GridTop + ((Count - 1) / Columns + 1) * PitchY - 21 - Visible, 0) * K);
-    private double TargetScroll() => ScrollTo(_zone == Zone.Top ? 0 : Math.Clamp((_index / Columns * PitchY - 180) * K, 0, Scrolled.End));
+    protected override (double At, double End) Scrolled => (_scroll, Empty || Count == 0 ? 0 : Math.Max(Spot(Count - 1).Bottom - Visible * K, 0));
+    private double TargetScroll() => ScrollTo(_zone == Zone.Top ? 0 : Math.Clamp(Empty || Count == 0 ? 0 : Spot(_index).Y - (GridTop + 180) * K, 0, Scrolled.End));
     public override void Wheel(Point p, double by) { if (_open is null) base.Wheel(p, by); }
 
     public override bool Step(double dt)
@@ -285,17 +345,23 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     private void DrawGames(DrawingContext dc)
     {
         dc.PushClip(new RectangleGeometry(new Rect(0, _scroll > 1 ? 176 * K : 0, W, H)));
-        for (int i = 0; i < _shown.Count; i++)
+        if (Shopping)
+        {
+            double y = (OwnEnd + 4) * K - _scroll;
+            Write(dc, $"{T("У магазині", "In the store")} {string.Join(", ", Shops.Select(s => s.Name))}", Left * K, y, 26 * K, Fore, Font);
+            Write(dc, _looking ? T("Шукаю…", "Searching…") : _missed ? T("Нічого не знайдено", "Nothing found") : T("Немає у вашій бібліотеці", "Not in your library"), 1500 * K, y + 10 * K, 16 * K, Dim, Font, right: true);
+        }
+        for (int i = 0; i < _items.Count; i++)
         {
             var b = Box(i);
             if (b.Bottom < 170 * K || b.Top > H) continue;
-            Cover(dc, _shown[i], b, Round(10));
+            Cover(dc, _items[i], b, Round(10));
         }
         dc.Pop();
         if (_shown.Count == 0)
         {
             bool busy = Accounts.Available.Any(s => Accounts.Of(s).Busy);
-            Write(dc, busy && _query.Length == 0 ? T("Читаю ігри акаунта…", "Reading the games of your account…") : _query.Length > 0 ? T("Нічого не знайдено", "Nothing found") : T("Ігор нема", "No games"), Left * K, 220 * K, 34 * K, Fore, Light);
+            Write(dc, busy && _query.Length == 0 ? T("Читаю ігри акаунта…", "Reading the games of your account…") : _query.Length > 0 ? Shopping ? T("У вашій бібліотеці такої нема", "Not in your library") : T("Нічого не знайдено", "Nothing found") : T("Ігор нема", "No games"), Left * K, 220 * K, 34 * K, Fore, Light);
         }
 
         for (int i = 0; i < Tops; i++)
@@ -320,7 +386,7 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
     public override void DrawOver(DrawingContext dc)
     {
         if (_open is not null || _zone != Zone.Grid || Chosen is not { } g) return;
-        var about = Layout($"{g.Store} · {Status(g)}", 17 * K, Dim, Font, 0, 1);
+        var about = Layout($"{From(g)} · {Status(g)}", 17 * K, Dim, Font, 0, 1);
         var name = Layout(g.Name, 22 * K, Fore, Font, 520 * K, 1);
         dc.DrawText(about, new Point(1500 * K - about.Width, 857 * K));
         dc.DrawText(name, new Point(1500 * K - about.Width - 14 * K - name.Width, 852 * K));
@@ -328,7 +394,21 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
 
     private Game? _last;   // картка ще гасне, коли гру вже закрито
 
-    private static string Status(Game g) => g.State is not null ? T("Встановлюється", "Installing") : g.Installed ? T("Встановлено", "Installed") : T("Не встановлено", "Not installed");
+    private void DrawPrice(DrawingContext dc, Price price, double x, double y)
+    {
+        void Part(string text, double size, Brush brush, double down, bool crossed = false)
+        {
+            var t = Layout(text, size * K, brush, Font, 0, 1);
+            if (crossed) t.SetTextDecorations(TextDecorations.Strikethrough);
+            dc.DrawText(t, new Point(x, y + down * K));
+            x += t.Width + 12 * K;
+        }
+        if (price is { Discount: > 0, Free: false, Soon: false }) { Part($"−{price.Discount} %", 24, Cheaper, 0); if (price.Was.Length > 0) Part(price.Was, 19, Dim, 5, true); }
+        if (price.Text.Length > 0) Part(price.Text, 24, Fore, 0);
+        Part(price.Ready ? T("Магазин одразу додасть гру до акаунта", "The store adds the game to your account at once") : price.Soon ? "" : T("Оплата на сторінці магазину", "You pay on the store's page"), 17, Dim, 7);
+    }
+
+    private static string Status(Game g) => g.State is not null ? T("Встановлюється", "Installing") : g.Price is not null ? T("Немає в бібліотеці", "Not in the library") : g.Installed ? T("Встановлено", "Installed") : T("Не встановлено", "Not installed");
 
     private void DrawCard(DrawingContext dc, Game game)
     {
@@ -341,8 +421,9 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         var name = Layout(game.Name, 40 * K, Fore, Font, 590 * K, 2);
         dc.DrawText(name, new Point(card.X + 290 * K, card.Y + 36 * K));
         double y = card.Y + 44 * K + name.Height;
-        Write(dc, $"{game.Store}   ·   {Status(game)}{(game.Installed && game.Size > 0 ? $", {InstallState.Size(game.Size)}" : "")}", card.X + 290 * K, y, 19 * K, Dim, Font);
-        Write(dc, Going(game) is { Length: > 0 } going ? going : GameText.Played(game.LastPlayed, game.Total, DateTime.Now), card.X + 290 * K, y + 30 * K, 19 * K, Dim, Font);
+        Write(dc, $"{From(game)}   ·   {Status(game)}{(game.Installed && game.Size > 0 ? $", {InstallState.Size(game.Size)}" : "")}", card.X + 290 * K, y, 19 * K, Dim, Font);
+        if (game.Price is { } price && Going(game).Length == 0) DrawPrice(dc, price, card.X + 290 * K, y + 32 * K);
+        else Write(dc, Going(game) is { Length: > 0 } going ? going : GameText.Played(game.LastPlayed, game.Total, DateTime.Now), card.X + 290 * K, y + 30 * K, 19 * K, Dim, Font);
         var button = ButtonBox(0);
         MainButton(dc, game, button, 32);
         var acts = Acts(game);

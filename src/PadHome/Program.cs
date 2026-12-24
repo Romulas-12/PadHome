@@ -73,6 +73,9 @@ internal static class Program
         var accounts = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         accounts.Tick += (_, _) => { accounts.Interval = TimeSpan.FromHours(1); Accounts.RefreshOld(); };
         accounts.Start();
+        var modules = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        modules.Tick += (_, _) => { modules.Stop(); Modules.Confirm(); };
+        modules.Start();
         RegisterHotKeys();
         // Windows віддає фокус щойно запущеній програмі, навіть коли її вікна сховані.
         _app.Dispatcher.BeginInvoke(() => { if (!_home.InFront && Native.OwnsForeground()) Native.BringToFront(front); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);

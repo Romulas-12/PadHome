@@ -40,7 +40,7 @@ internal sealed class SettingsPage : Page
         (_changed, _redraw, _games) = (changed, redraw, games);
         var dispatcher = Application.Current.Dispatcher;
         Bluetooth.Changed += () => dispatcher.BeginInvoke(() => Reread("bluetooth"));
-        Updates.Changed += () => dispatcher.BeginInvoke(() => Reread("update"));
+        Updates.Changed += () => dispatcher.BeginInvoke(() => { Reread("update"); Reread("stores"); });
     }
 
     /// <summary>Вміст розділу змінився сам, не від натискання.</summary>
@@ -127,9 +127,21 @@ internal sealed class SettingsPage : Page
         [
             new(T("Магазин", "Store"), Press: store.Open, Button: () => T("Відкрити", "Open")),
             .. store is IAccountStore account ? AccountRows(account) : [],
+            ModuleRow(store),
             Sure("store" + store.Id, T("Видалити модуль", "Remove the module"), T("Ігри зникнуть з PadHome, але лишаться на ПК; модуль можна підключити знову", "The games leave PadHome but stay on the PC; you can connect the module again"),
                 () => { Back(); Save(s => { if (!s.StoresOff.Contains(store.Id)) s.StoresOff.Add(store.Id); }); })
         ]));
+    }
+
+    private static Row ModuleRow(IStore store)
+    {
+        string name = $"{T("Модуль", "Module")} {Modules.Of(store)?.Version}";
+        if (Updates.Busy && Updates.Status.Length > 0) return new(name, Updates.Status);
+        if (Updates.ModuleFor(store) is { } release)
+            return new(name, $"{T("Є новий", "New")}: {release.Version}{(release.News(T("uk", "en") == "uk") is { Length: > 0 } news ? " · " + news[0] : "")}",
+                Press: () => Updates.InstallModule(release, () => Application.Current.Dispatcher.BeginInvoke(() => Application.Current.Shutdown())), Button: () => T("Оновити", "Update"));
+        return new(name, Modules.FellBack(store) ? T("Новіший не запустився, працює попередній", "The newer one did not start, the previous one works")
+            : T("Оновлюється окремо від PadHome", "Updates separately from PadHome"), Press: Updates.Check, Button: () => T("Перевірити", "Check"));
     }
 
     private string StoreNote(IStore store) => Accounts.Of(store) is { SignedIn: true, Games.Count: > 0 } a
@@ -445,7 +457,9 @@ internal sealed class SettingsPage : Page
             dc.DrawRoundedRectangle(Tiles[Math.Abs(StableHash(store.Id)) % Tiles.Length], null, b, Round(12), Round(12));
             if (!_icons.TryGetValue(store.Id, out var icon)) _icons[store.Id] = icon = store.Client is { } exe ? Apps.FileIcon(exe) : null;
             if (icon is not null) dc.DrawImage(icon, new Rect(b.X + b.Width / 2 - 32 * K, b.Y + b.Height / 2 - 32 * K, 64 * K, 64 * K));
+            bool fresh = Updates.ModuleFor(store) is not null;
             Write(dc, store.Name, b.X + 2 * K, b.Bottom + 9 * K, 17 * K, _inside && i == _index ? Fore : Dim, Font, max: b.Width);
+            Write(dc, $"{T("Модуль", "Module")} {Modules.Of(store)?.Version}{(fresh ? " · " + T("є новий", "new one") : "")}", b.X + 2 * K, b.Bottom + 33 * K, 14 * K, fresh ? Fore : Dim, Font, max: b.Width);
         }
         DrawAdd(dc, Connected.Length, T("Підключити", "Connect"));
     }

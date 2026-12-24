@@ -124,8 +124,45 @@ Check("steam log: paused does not grow", Steam(Until("10:24:12") + "\n[2026-12-2
 Check("steam log: uninstalled game starts over", SteamDownloads.Read(Until("10:26:14") + "\n[2026-12-24 10:27:00] AppID 42 state changed : Uninstalled,", "42", DateTime.Parse("2026-12-24 10:27:01")) is null
     && Steam(Until("10:26:14") + "\n[2026-12-24 10:27:00] AppID 42 state changed : Uninstalled,\n[2026-12-24 10:28:00] AppID 42 state changed : Update Required,", "10:28:01") is { Phase: InstallPhase.Queued, Total: 0 });
 Check("steam log: other games and rubbish", SteamDownloads.Read(steamLog, "4", DateTime.Now) is null && SteamDownloads.Read("[x]\n\n[2026-12-24 10:22:57]\nабв", "42", DateTime.Now) is null);
+var shop = SteamFound.Parse("""{"response":{"store_items":[{"appid":1,"name":"Hades™ II","type":0,"visible":true,"assets":{"asset_url_format":"steam/apps/1/${FILENAME}?t=5","library_capsule":"ab/c.jpg"},"best_purchase_option":{"formatted_final_price":"276,00₴","formatted_original_price":"460,00₴","discount_pct":40}},{"appid":2,"name":"OST","type":11},{"appid":6,"name":"Adult","type":0,"content_descriptorids":[1,3]},{"appid":3,"name":"Free","type":0,"is_free":true},{"appid":4,"name":"Next","type":0,"release":{"is_coming_soon":true}},{"appid":5,"name":"US","type":0,"best_purchase_option":{"formatted_final_price":"$24.99"}},7]}}""");
+Check("store search: games only", shop.Select(f => f.Id).SequenceEqual(["1", "3", "4", "5"]) && shop[0] == new SteamFound("1", "Hades II", false, false, "276 ₴", "460 ₴", 40, SteamFound.Images + "steam/apps/1/ab/c.jpg?t=5"));
+Check("store search: free, coming, other money", shop[1] is { Free: true, Price: "", Cover: "" } && shop[2] is { Soon: true } && shop[3].Price == "$24.99" && SteamFound.Parse("<html>").Count == 0 && SteamFound.Parse("{\"response\":{}}").Count == 0);
+Check("store search: request and readings", SteamFound.Request("a\"b", "english", "UA").Contains("\"country_code\":\"UA\"") && GameSearch.Readings("hades").Length == 1 && GameSearch.Readings("рфвуі").Contains("hades") && GameSearch.Readings("діабло").Contains("diablo"));
+var lent = SteamAccount.Family("""{"response":{"apps":[{"appid":1,"name":"A","owner_steamids":["7","8"]},{"appid":2,"name":"B","owner_steamids":["9"]}]}}""")!;
+var named = SteamAccount.WithOwners([.. lent, new("3", "Mine")], """{"players":[{"steamid":"7","personaname":"Олена","avatarfull":"https://avatars.steamstatic.com/a.jpg"},{"steamid":"8","personaname":"Ann","avatarfull":"http://x/y.jpg"}]}""");
+Check("family games name their owners", named[0] is { Owner: "Олена, Ann", Face: "https://avatars.steamstatic.com/a.jpg" } && named[1] is { Owner: "", Face: "" } && named[2].Owner == "" && SteamAccount.WithOwners(lent, "<html>").All(g => g.Owner == ""));
+string Sha(byte[] b) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(b));
+byte[] library = [1, 2, 3];
+string ModuleJson(string tag, string file, string sha, string more = "") => $"{{\"tag_name\":\"{tag}\",\"body\":\"- x\"{more},\"assets\":[{{\"name\":\"{file}\",\"digest\":\"sha256:{sha}\",\"size\":3,\"browser_download_url\":\"https://github.com/Romulas-12/PadHome/releases/download/{tag}/{file}\"}}]}}";
+var modules = ModuleRelease.Parse($"[{ModuleJson("steam-v1.0.9", "PadHome.Store.Steam-1.0.9-c1.dll", Sha(library))},{ModuleJson("steam-v1.0.10", "PadHome.Store.Steam-1.0.10-c1.dll", Sha(library))},{ModuleJson("steam-v2.0.0", "PadHome.Store.Steam-2.0.0-c2.dll", Sha(library))},{ModuleJson("v9.0.0", "PadHome-9.0.0.zip", Sha(library))},{ModuleJson("battlenet-v1.0.1", "PadHome.Store.BattleNet-1.0.1-c1.dll", Sha(library), ",\"draft\":true")}]", 1);
+Check("module releases: newest that fits", modules.Count == 1 && modules["steam"].Version == new Version(1, 0, 10) && modules["steam"].File == "PadHome.Store.Steam");
+Check("module releases: wrong names and rubbish", ModuleRelease.Parse($"[{ModuleJson("steam-v1.0.1", "PadHome.Store.Epic-1.0.1-c1.dll", Sha(library))},{ModuleJson("steam-v1.0.1", "PadHome.Store.Steam-1.0.2-c1.dll", Sha(library))},{ModuleJson("steam-v1.0.1", "PadHome.Store.Steam-1.0.1-c1.dll", "00")},5]", 1).Count == 0
+    && ModuleRelease.Parse("{}", 1).Count == 0 && ModuleRelease.Parse("<html>", 1).Count == 0);
+string shelfRoot = Path.Combine(Path.GetTempPath(), "padhome-modules-" + Guid.NewGuid().ToString("N")), basic = Path.Combine(shelfRoot, "basic"), own = Path.Combine(shelfRoot, "own");
+Directory.CreateDirectory(basic);
+File.WriteAllText(Path.Combine(basic, "PadHome.Store.Steam.dll"), "1.0.5"); File.WriteAllText(Path.Combine(basic, "Other.dll"), "9.9.9");
+string placed = modules["steam"].Place(library, own);
+File.WriteAllText(placed, "1.0.10");
+Directory.CreateDirectory(Path.Combine(own, "steam", "1.0.4")); File.WriteAllText(Path.Combine(own, "steam", "1.0.4", "PadHome.Store.Steam.dll"), "1.0.4");
+Directory.CreateDirectory(Path.Combine(own, "steam", "7.0.0")); File.WriteAllText(Path.Combine(own, "steam", "7.0.0", "PadHome.Store.BattleNet.dll"), "7.0.0");
+Version? Read(string path) => Version.TryParse(File.ReadAllText(path), out var v) ? v : null;
+var moduleFiles = ModuleFiles.Find(basic, own, Read);
+Check("module moduleFiles: newer own first, then built-in", moduleFiles.Count == 1 && moduleFiles["steam"].Select(f => f.Version.ToString()).SequenceEqual(["1.0.10", "1.0.5"]) && moduleFiles["steam"][0].Own && !moduleFiles["steam"][1].Own);
+ModuleFiles.SetTries(placed, 2);
+Check("module moduleFiles: failed starts are remembered until a new install", ModuleFiles.Tries(placed) == 2 && ModuleFiles.Tries(Path.Combine(basic, "PadHome.Store.Steam.dll")) == 0 && ModuleFiles.Tries(modules["steam"].Place(library, own)) == 0);
+bool refused = false; try { modules["steam"].Place([1, 2, 4], own); } catch (InvalidDataException) { refused = true; }
+Check("module file with another checksum is refused", refused);
+Directory.Delete(shelfRoot, true);
+string Apps(string fields) => """{"response":{"bytes_available":"3625243463680","apps":[{"appid":7},{"appid":48000,"app":"LIMBO",""" + fields + "}]}}";
+Check("steam client: room for a game", SteamClient.Room(Apps("\"bytes_required\":\"103683209\""), "48000") == (103683209, 3625243463680) && SteamClient.Room(Apps("\"x\":1"), "48000") is null && SteamClient.Room(Apps("\"x\":1"), "5") is null && SteamClient.Room("<html>", "5") is null);
+Check("steam client: progress", SteamClient.State(Apps("\"num_downloading\":1,\"bytes_downloaded\":\"78596352\",\"bytes_to_download\":\"91084128\",\"installed\":true,\"estimated_seconds_remaining\":90,\"queue_position\":0"), "48000") is { Phase: InstallPhase.Downloading, Short: "86 %", Line: "75 з 87 МБ   ·   лишилося близько 2 хв" }
+    && SteamClient.State(Apps("\"installed\":true,\"queue_position\":0"), "48000") is { Phase: InstallPhase.Downloading, Part: null }
+    && SteamClient.State(Apps("\"installed\":true,\"queue_position\":2,\"bytes_to_download\":\"9\""), "48000") is { Phase: InstallPhase.Queued } && SteamClient.State(Apps("\"installed\":true,\"queue_position\":-1,\"bytes_to_download\":\"9\""), "48000") is { Phase: InstallPhase.Paused }
+    && SteamClient.State(Apps("\"installed\":true,\"queue_position\":-1,\"bytes_downloaded\":\"9\",\"bytes_to_download\":\"9\""), "48000") is { Phase: InstallPhase.Finishing } && SteamClient.State(Apps("\"queue_position\":-1"), "48000") is null);
+string Sessions(params string[] names) => "{\"response\":{\"sessions\":[" + string.Join(',', names.Select((n, i) => $"{{\"client_instanceid\":\"{i + 1}\",\"machine_name\":\"{n}\"}}")) + "]}}";
+Check("steam client: which one is here", SteamClient.Here(Sessions("OTHER", "mypc"), "MYPC") == (1, "2") && SteamClient.Here(Sessions("MYPC", "MYPC"), "MYPC") == (2, null) && SteamClient.Here(Sessions("OTHER"), "MYPC") == (0, null) && SteamClient.Here("", "MYPC") == (0, null));
 Check("progress text", new InstallState(InstallPhase.Downloading, 12_240_656_793, 28_024_661_606, 40_000_000).Line == "11,4 з 26,1 ГБ   ·   лишилося близько 7 хв"
-    && new InstallState(InstallPhase.Downloading, 44, 100) is { Short: "44 %", Line: "Встановлюється" } && new InstallState(InstallPhase.Queued) is { Short: "У черзі", Part: null } && InstallState.Size(26698424380) == "24,9 ГБ");
+    && new InstallState(InstallPhase.Downloading, 44, 100) is { Short: "44 %", Line: "Встановлюється" } && new InstallState(InstallPhase.Queued) is { Short: "У черзі", Part: null } && InstallState.Size(26698424380) == "24,9 ГБ" && InstallState.Size(3625243463680) == "3,3 ТБ");
 
 var now = new DateTime(2026, 12, 23, 1, 0, 0);
 Check("played today and yesterday", GameText.Played(now, TimeSpan.FromMinutes(43), now) == "Грали сьогодні, 43 хв" && GameText.Played(now.AddHours(-2), TimeSpan.FromHours(42.9), now) == "Грали вчора, 42 год");
