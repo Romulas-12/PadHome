@@ -450,5 +450,27 @@ Check("steam owner", owned42.Of("5") && !owned42.Of("6") && !owned42.Of(null) &&
 Check("battle.net played games", BattleNetConfig.Played("""{"Games":{"battle_net":{"ServerUid":"1"},"wowf":{"ServerUid":"","LastPlayed":"1766580000"},"pro":{"LastPlayed":"0"}}}""").SetEquals(["wowf"])
     && BattleNetConfig.Played("[]").Count == 0 && BattleNetConfig.Played("{").Count == 0);
 
+// Звук геймпада
+static byte[] Jack(byte state) { var r = new byte[64]; r[0] = 1; r[54] = state; return r; }
+Check("pad sound state", DualSenseAudio.Parse(Jack(0x08)) == (false, false) && DualSenseAudio.Parse(Jack(0x0B)) == (true, false) && DualSenseAudio.Parse(Jack(0x0C)) == (false, true));
+Check("pad sound state unknown", DualSenseAudio.Parse(new byte[64]) is null && DualSenseAudio.Parse([1, 0]) is null && DualSenseAudio.Parse([]) is null);
+var speak = DualSenseAudio.Command(true, false, 64); var quiet = DualSenseAudio.Command(false, false, 48); var phones = DualSenseAudio.Command(true, true, 64);
+Check("pad speaker on", speak.Length == 64 && speak[0] == 2 && speak[8] == 0x31 && speak[6] > 0);
+Check("pad headphones keep the built-in microphone", phones[1] == 0x80 && phones[2] == 0 && phones[8] == 0x01);
+Check("pad speaker off", quiet.Length == 48 && quiet[1] == 0x80 && quiet[8] == 0);
+Check("pad sound leaves rumble, triggers and lights alone", (speak[1] & 0x0F) == 0 && (speak[2] & 0x7F) == 0 && (quiet[1] & 0x0F) == 0 && quiet[2] == 0);
+Check("pad command survives an unknown length", DualSenseAudio.Command(true, false, 0).Length == 48);
+Check("pad address", DualSenseAudio.Address([9, 0xF6, 0xE5, 0xD4, 0xC3, 0xB2, 0xA1, 8]) == 0xA1B2C3D4E5F6 && DualSenseAudio.Address(new byte[20]) is null && DualSenseAudio.Address([9, 0, 0, 0, 0, 0, 0]) is null && DualSenseAudio.Address([9, 1]) is null);
+var hum = Enumerable.Range(0, 4800).Select(i => (float)(0.2 * Math.Sin(2 * Math.PI * 1000 * i / 48000))).ToArray();
+Check("tone heard", Math.Abs(DualSenseAudio.Tone(hum, 1000, 48000) - 0.2) < 0.001 && DualSenseAudio.Tone(hum, 1500, 48000) < 0.001 && DualSenseAudio.Tone([], 1000, 48000) == 0);
+Check("voice level", DualSenseAudio.Level(0) == 0 && DualSenseAudio.Level(1) == 100 && DualSenseAudio.Level(0.0001) == 0 && DualSenseAudio.Level(0.0316) is >= 49 and <= 51);
+var guard = new OutputGuard(null); string[] both = ["tv", "pad"];
+Check("output unknown: leave it", guard.Update("pad", "pad", both, true) is null);
+Check("output elsewhere: remember", guard.Update("tv", "pad", both, true) is null && guard.Keep == "tv");
+Check("output taken by the pad: return", guard.Update("pad", "pad", both, true) == "tv");
+Check("output chosen later: leave it", guard.Update("pad", "pad", both, false) is null && guard.Keep == "tv");
+Check("output gone: leave it", guard.Update("pad", "pad", ["pad"], true) is null && guard.Update(null, "pad", both, true) is null);
+Check("output from the last run", new OutputGuard("tv").Update("pad", "pad", both, true) == "tv");
+
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

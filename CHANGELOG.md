@@ -2,6 +2,16 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.9
+
+### Українською
+- Динамік, навушники й мікрофон DualSense через кабель USB: наприклад, Discord у геймпаді, а гра в телевізорі. Вмикається в налаштуваннях, «Звук»; там само гучність геймпада й перевірка
+- Коли під'єднуєте геймпад кабелем, звук гри лишається там, де був
+
+### English
+- The DualSense speaker, headphones and microphone over a USB cable: Discord in the controller while the game plays on the TV, for example. Turn it on in Settings, Sound, next to the controller volume and a check
+- Plugging the controller in with a cable no longer moves the game sound away from where it was
+
 ## 0.4.8
 
 ### Українською

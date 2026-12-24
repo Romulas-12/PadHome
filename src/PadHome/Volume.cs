@@ -12,6 +12,7 @@ internal static class Volume
     {
         [PreserveSig] int EnumAudioEndpoints(int flow, int state, out IDevices devices);
         [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice device);
+        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice device);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -47,12 +48,16 @@ internal static class Volume
     }
 
     /// <summary>Увімкнені пристрої виводу: ідентифікатор і назва, як у Windows.</summary>
-    public static List<(string Id, string Name)> Outputs()
+    public static List<(string Id, string Name)> Outputs() => Devices(0);
+    /// <summary>Увімкнені мікрофони.</summary>
+    public static List<(string Id, string Name)> Inputs() => Devices(1);
+
+    private static List<(string Id, string Name)> Devices(int flow)
     {
         var result = new List<(string, string)>();
         try
         {
-            if (((IEnumerator)new Enumerator()).EnumAudioEndpoints(0, 1, out var devices) != 0 || devices.GetCount(out int count) != 0) return result;
+            if (((IEnumerator)new Enumerator()).EnumAudioEndpoints(flow, 1, out var devices) != 0 || devices.GetCount(out int count) != 0) return result;
             for (int i = 0; i < count; i++)
                 if (devices.Item(i, out var device) == 0 && device.GetId(out var id) == 0) result.Add((id, Name(device) ?? id));
         }
@@ -103,6 +108,26 @@ internal static class Volume
         [PreserveSig] int SetMasterVolumeLevelScalar(float level, IntPtr context);
         [PreserveSig] int GetMasterVolumeLevel(out float level);
         [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+    }
+
+    /// <summary>Інтерфейс указаного пристрою; null, якщо пристрою вже нема.</summary>
+    public static T? Open<T>(string id) where T : class
+    {
+        if (((IEnumerator)new Enumerator()).GetDevice(id, out var device) != 0) return null;
+        var type = typeof(T).GUID;
+        return device.Activate(ref type, 23, IntPtr.Zero, out var instance) == 0 ? (T)instance : null;
+    }
+
+    public static int? PercentOf(string id)
+    {
+        try { return Open<IEndpointVolume>(id) is { } v && v.GetMasterVolumeLevelScalar(out float level) == 0 ? (int)Math.Round(level * 100) : null; }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { return null; }
+    }
+
+    public static void Set(string id, int percent)
+    {
+        try { Open<IEndpointVolume>(id)?.SetMasterVolumeLevelScalar(Math.Clamp(percent, 0, 100) / 100f, IntPtr.Zero); }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { Log.Write($"Гучність: {ex.Message}"); }
     }
 
     private static T? With<T>(Func<IEndpointVolume, T?> action) where T : struct

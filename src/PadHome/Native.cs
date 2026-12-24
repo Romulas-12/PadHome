@@ -241,6 +241,41 @@ internal static class Native
     [DllImport("hid.dll")] private static extern bool HidD_FreePreparsedData(IntPtr data);
     [DllImport("hid.dll")] private static extern int HidP_GetCaps(IntPtr data, out HidCaps caps);
 
+    [DllImport("hid.dll")] private static extern bool HidD_GetFeature(SafeFileHandle handle, byte[] report, int length);
+    [StructLayout(LayoutKind.Sequential)] private struct RadioQuery { public int Size; }
+    [DllImport("bthprops.cpl")] private static extern IntPtr BluetoothFindFirstRadio(ref RadioQuery query, out IntPtr radio);
+    [DllImport("bthprops.cpl")] private static extern bool BluetoothFindRadioClose(IntPtr find);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DeviceIoControl(IntPtr device, uint code, ref ulong input, int inputSize, IntPtr output, int outputSize, out int returned, IntPtr overlapped);
+
+    /// <summary>Довжина команди, яку приймає пристрій; 0, якщо не відповідає.</summary>
+    public static int HidOutputLength(string path)
+    {
+        using var handle = CreateFileW(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (handle.IsInvalid || !HidD_GetPreparsedData(handle, out var data)) return 0;
+        try { return HidP_GetCaps(data, out var caps) == 0x110000 ? caps.Output : 0; }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
+    public static byte[]? HidFeature(string path, byte id, int length)
+    {
+        using var handle = CreateFileW(path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        var report = new byte[length];
+        report[0] = id;
+        return !handle.IsInvalid && HidD_GetFeature(handle, report, length) ? report : null;
+    }
+
+    /// <summary>Розриває з'єднання, а пара лишається. Помилка, якщо пристрій і так не під'єднано.</summary>
+    public static bool BluetoothDisconnect(ulong address)
+    {
+        var query = new RadioQuery { Size = Marshal.SizeOf<RadioQuery>() };
+        var find = BluetoothFindFirstRadio(ref query, out var radio);
+        if (find == IntPtr.Zero) return false;
+        BluetoothFindRadioClose(find);
+        try { return DeviceIoControl(radio, 0x41000C, ref address, 8, IntPtr.Zero, 0, out _, IntPtr.Zero); }
+        finally { CloseHandle(radio); }
+    }
+
     private static bool HasPage(SafeFileHandle handle, ushort page)
     {
         if (page == 0) return true;

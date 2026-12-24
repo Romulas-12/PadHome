@@ -226,6 +226,72 @@ public static class DualSenseBattery
     }
 }
 
+/// <summary>Звук DualSense через кабель: стан гнізда й мікрофона та команда, куди виводити звук.</summary>
+public static class DualSenseAudio
+{
+    /// <summary>Лише для звіту через USB.</summary>
+    public static (bool Headphones, bool MicMuted)? Parse(ReadOnlySpan<byte> r) =>
+        r.Length > 54 && r[0] == 0x01 ? ((r[54] & 0x01) != 0, (r[54] & 0x04) != 0) : null;
+
+    /// <summary>Сам геймпад вбудований динамік не вмикає. Вібрації, курків і світла команда не чіпає: їхні позначки не виставлено.</summary>
+    /// <param name="on">false: як було без PadHome.</param>
+    public static byte[] Command(bool on, bool headphones, int length)
+    {
+        var r = new byte[Math.Max(length, 48)];
+        r[0] = 0x02;
+        r[1] = 0x80;   // куди виводити звук
+        if (!on) return r;
+        // Завжди вбудований мікрофон: навіть навушники без мікрофона геймпад часом має за гарнітуру й слухає тишу.
+        r[8] = 0x01;
+        if (headphones) return r;
+        r[1] |= 0x20;   // гучність динаміка
+        r[2] = 0x80;    // підсилення
+        r[6] = 0x64;
+        r[8] |= 0x30;   // динамік замість навушників
+        r[38] = 0x02;
+        return r;
+    }
+
+    /// <summary>Адреса Bluetooth з відповіді 0x09, молодший байт перший.</summary>
+    public static ulong? Address(ReadOnlySpan<byte> r)
+    {
+        if (r.Length < 7 || r[0] != 0x09) return null;
+        ulong address = 0;
+        for (int i = 6; i >= 1; i--) address = address << 8 | r[i];
+        return address == 0 ? null : address;
+    }
+
+    /// <summary>Наскільки сильно у звуці чути тон, 0–1.</summary>
+    public static double Tone(ReadOnlySpan<float> sound, double frequency, double rate)
+    {
+        if (sound.Length == 0) return 0;
+        double re = 0, im = 0;
+        for (int i = 0; i < sound.Length; i++)
+        {
+            double angle = 2 * Math.PI * frequency * i / rate;
+            re += sound[i] * Math.Cos(angle); im += sound[i] * Math.Sin(angle);
+        }
+        return 2 * Math.Sqrt(re * re + im * im) / sound.Length;
+    }
+
+    /// <summary>Гучність голосу для смужки, 0–100: від −60 дБ до 0.</summary>
+    public static int Level(double peak) => peak <= 0 ? 0 : (int)Math.Clamp((20 * Math.Log10(peak) + 60) / 60 * 100, 0, 100);
+}
+
+/// <summary>Щойно під'єднаний геймпад Windows робить основним виходом. Повертає той, що був; вибраного користувачем пізніше не чіпає.</summary>
+public sealed class OutputGuard(string? keep)
+{
+    public string? Keep { get; private set; } = keep;
+
+    /// <returns>Вихід, який треба повернути.</returns>
+    public string? Update(string? current, string? pad, IEnumerable<string> outputs, bool fresh)
+    {
+        if (current is null) return null;
+        if (current != pad) { Keep = current; return null; }
+        return fresh && Keep is { } old && old != pad && outputs.Contains(old) ? old : null;
+    }
+}
+
 /// <summary>Запит заряду миші ROG і відповідь на нього.</summary>
 public static class RogMouseReport
 {

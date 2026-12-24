@@ -45,6 +45,7 @@ internal sealed class PadReader(TimeSpan longPress, Action<PadEvent> onEvent, Ac
                     Log.Write($"Геймпад підключено ({(bluetooth ? "Bluetooth" : "USB")})");
                     interpreter.Reset();
                     Input.Connected(true);
+                    if (!bluetooth) PadSound.Plugged();
                     TimeSpan? psDown = null;
                     try
                     {

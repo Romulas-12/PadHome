@@ -12,7 +12,9 @@ internal sealed class SettingsPage : Page
     /// <param name="On">Стан перемикача.</param>
     /// <param name="Button">Команда: рядок має кнопку з цим написом. Без неї натискання веде далі, тому стоїть стрілка.</param>
     /// <param name="Level">Повзунок, 0–100.</param>
-    private sealed record Row(string Name, string Note = "", Func<string>? Value = null, Action? Press = null, Func<bool>? On = null, Func<int?>? Level = null, Func<bool>? Check = null, Func<string>? Button = null);
+    /// <param name="Slide">На скільки відсотків посунути повзунок.</param>
+    /// <param name="Meter">Смужка, яку користувач не рухає, 0–100.</param>
+    private sealed record Row(string Name, string Note = "", Func<string>? Value = null, Action? Press = null, Func<bool>? On = null, Func<int?>? Level = null, Func<bool>? Check = null, Func<string>? Button = null, Action<int>? Slide = null, Func<int>? Meter = null);
 
     private sealed record Part(string Id, string Glyph, string Name, Func<string> Note, Func<IEnumerable<Row>> Rows);
     /// <summary>Вкладений екран.</summary>
@@ -33,13 +35,15 @@ internal sealed class SettingsPage : Page
     private double _scroll;
     private List<(string Id, string Name)> _outputs = [];
     private string? _output;
-    private int? _volume;
+    private int? _volume, _padVolume;
 
     public SettingsPage(double width, double height, double k, Action changed, Action redraw, Func<IStore, int> games) : base(width, height, k)
     {
         (_changed, _redraw, _games) = (changed, redraw, games);
         var dispatcher = Application.Current.Dispatcher;
         Bluetooth.Changed += () => dispatcher.BeginInvoke(() => Reread("bluetooth"));
+        PadSound.Changed += () => dispatcher.BeginInvoke(() => { _padVolume = PadSound.Percent; Reread("sound"); });
+        PadCheck.Changed += () => dispatcher.BeginInvoke(() => Reread("sound"));
         Updates.Changed += () => dispatcher.BeginInvoke(() => { Reread("update"); Reread("stores"); });
     }
 
@@ -79,13 +83,43 @@ internal sealed class SettingsPage : Page
 
     private IEnumerable<Row> SoundRows() =>
     [
-        new(T("Гучність", "Volume"), Level: () => _volume),
+        new(T("Гучність", "Volume"), Level: () => _volume, Slide: by => { Volume.Change(by); _volume = Volume.Percent; }),
         new(T("Вихід звуку", "Sound output"), Value: () => _outputs.FirstOrDefault(o => o.Id == _output).Name ?? T("нема", "none"), Press: () =>
         {
             if (_outputs.Count > 0) Open(new(T("Вихід звуку", "Sound output"), () => T("Куди виводити звук", "Where the sound goes"),
                 () => _outputs.Select(o => new Row(o.Name, Press: () => { if (o.Id != _output) Volume.Use(o.Id); Refresh(); }, Check: () => o.Id == _output))), _outputs.FindIndex(o => o.Id == _output));
-        })
+        }),
+        .. PadRows()
     ];
+
+    private IEnumerable<Row> PadRows()
+    {
+        bool on = Settings.Current.PadSound, ready = on && PadSound.Output is not null;
+        yield return new(ready && PadSound.Headphones ? T("Навушники й мікрофон геймпада", "Controller headphones and microphone") : T("Динамік і мікрофон геймпада", "Controller speaker and microphone"),
+            !on ? T("Для розмов у Discord, поки гра звучить у телевізорі", "For Discord calls while the game plays on the TV")
+            : ready ? T("Для розмов: у Discord один раз виберіть DualSense", "For calls: choose DualSense in Discord once")
+            : T("Під'єднайте геймпад кабелем USB: через Bluetooth не працює", "Connect the controller with a USB cable: it does not work over Bluetooth"),
+            Press: () => { PadCheck.Stop(); PadSound.Use(!on); _rows = null; }, On: () => Settings.Current.PadSound);
+        if (!ready) yield break;
+        yield return new(T("Гучність геймпада", "Controller volume"), Level: () => _padVolume, Slide: by =>
+        {
+            if (PadSound.Output is not { } id || PadSound.Percent is not { } now) return;
+            Volume.Set(id, now + by);
+            _padVolume = PadSound.Percent;
+        });
+        Action check = () => { if (PadSound.Output is { } id) PadCheck.Start(id); };
+        Func<string> button = () => T("Перевірити", "Check");
+        string muted = T("Мікрофон вимкнено кнопкою на геймпаді", "The microphone is muted with the button on the controller");
+        yield return PadCheck.State switch
+        {
+            PadCheck.Step.Playing => new(T("Програю звук…", "Playing a sound…"), T("Мікрофон слухає, чи чути його", "The microphone listens for it"), Press: check, Meter: () => 0),
+            PadCheck.Step.Listening => new(PadCheck.Heard ? T("Динамік працює", "The speaker works") : PadSound.Headphones ? T("Чи був звук у навушниках?", "Did you hear it in the headphones?") : T("Мікрофон не почув динаміка", "The microphone did not hear the speaker"),
+                PadSound.MicMuted ? muted : T("Тепер скажіть кілька слів", "Now say a few words"), Press: check, Meter: () => PadCheck.Level),
+            PadCheck.Step.Silent => new(T("Мікрофон мовчить", "The microphone is silent"), PadSound.MicMuted ? muted : T("Від'єднайте кабель і під'єднайте знову", "Unplug the cable and plug it in again"), Press: check, Button: button),
+            PadCheck.Step.Failed => new(T("Перевірити не вдалося", "The check failed"), T("Звук геймпада зайнято або його від'єднали", "The controller sound is in use or was unplugged"), Press: check, Button: button),
+            _ => new(T("Перевірити геймпад", "Check the controller"), T("Програє звук і покаже, чи чує мікрофон", "Plays a sound and shows if the microphone hears you"), Press: check, Button: button)
+        };
+    }
 
     private IEnumerable<Row> BluetoothRows()
     {
@@ -257,18 +291,19 @@ internal sealed class SettingsPage : Page
             ("○", _sub is null ? T("До розділів", "Back to sections") : T("Назад", "Back"))];
 
     public override void Enter() { Show(0); _inside = false; Rebuild(); Refresh(); }
-    public override void Exit() => Bluetooth.StopSearch();
+    public override void Exit() { Bluetooth.StopSearch(); PadCheck.Stop(); }
 
     /// <summary>Те, що могло змінитися й поза PadHome.</summary>
     public void Refresh()
     {
-        _outputs = Volume.Outputs(); _output = Volume.CurrentOutput; _volume = Volume.Percent;
+        _outputs = Volume.Outputs(); _output = Volume.CurrentOutput; _volume = Volume.Percent; _padVolume = PadSound.Percent;
         if (Now.Id == "bluetooth") Bluetooth.Refresh();
     }
 
     private void Show(int part)
     {
         Bluetooth.StopSearch();
+        PadCheck.Stop();
         (_part, _sub, _rows, _index, _scroll, _sure) = (part, null, null, 0, 0, null);
         Unwheel();
         if (Now.Id == "bluetooth") { Bluetooth.ClearStatus(); Bluetooth.Refresh(); }
@@ -294,7 +329,7 @@ internal sealed class SettingsPage : Page
         _index = InThemes ? Math.Max(Themes.All.ToList().FindIndex(t => t.Id == Themes.Current.Id), 0) : Cards ? 0 : Math.Max(Array.FindIndex(Rows, r => r.Check?.Invoke() == true), 0);
     }
 
-    public override object Selection => (_inside, _part, _index, _sub, _volume);
+    public override object Selection => (_inside, _part, _index, _sub, _volume, _padVolume);
 
     public override Leave Do(PadEvent e)
     {
@@ -322,7 +357,7 @@ internal sealed class SettingsPage : Page
                 break;
             case PadEvent.Up: _index = Math.Max(_index - 1, 0); break;
             case PadEvent.Down: _index = Math.Min(_index + 1, Rows.Length - 1); break;
-            case PadEvent.Left or PadEvent.Right when Rows[_index].Level is not null: Volume.Change(e == PadEvent.Left ? -5 : 5); _volume = Volume.Percent; break;
+            case PadEvent.Left or PadEvent.Right when Rows[_index].Slide is not null: Rows[_index].Slide!(e == PadEvent.Left ? -5 : 5); break;
             case PadEvent.Left: Back(); break;
         }
         return Leave.Stay;
@@ -360,7 +395,7 @@ internal sealed class SettingsPage : Page
             if (_index != i) _sure = null;
             (_inside, _index) = (true, i);
             if (Cards || Rows[i].Level is null) Press(i);
-            else if (_volume is { } now && Bar(box) is var bar && p.X >= bar.X - 12 * K && p.X <= bar.Right + 12 * K) { Volume.Change((int)Math.Round(Math.Clamp((p.X - bar.X) / bar.Width, 0, 1) * 100) - now); _volume = Volume.Percent; }
+            else if (Rows[i].Level!() is { } now && Bar(box) is var bar && p.X >= bar.X - 12 * K && p.X <= bar.Right + 12 * K) Rows[i].Slide?.Invoke((int)Math.Round(Math.Clamp((p.X - bar.X) / bar.Width, 0, 1) * 100) - now);
             return Leave.Stay;
         }
         return Leave.Stay;
@@ -399,6 +434,8 @@ internal sealed class SettingsPage : Page
     public override void Wheel(Point p, double by) { if (List.Contains(p)) base.Wheel(p, by); }
 
     // ---------- малювання ----------
+
+    private static readonly Brush Heard = Solid(0x4C, 0xC3, 0x8A);
 
     private readonly Glide _outline = new();
 
@@ -500,7 +537,7 @@ internal sealed class SettingsPage : Page
         else if (i < Rows.Length - 1) dc.DrawRectangle(Focus, null, new Rect(b.X + 16 * K, b.Bottom + 3 * K, b.Width - 32 * K, 1 * K));
         bool plain = row.Press is null && row.Level is null;   // рядок лише повідомляє: місце праворуч вільне
         var name = Layout(row.Name, 20 * K, Fore, Font, plain ? b.Width - 36 * K : 520 * K, plain ? 2 : 1);
-        var note = row.Note.Length > 0 ? Layout(row.Note, 15 * K, Dim, Font, (row.Value?.Invoke() is { Length: > 0 } || row.Button is not null ? 600 : 800) * K, 1) : null;
+        var note = row.Note.Length > 0 ? Layout(row.Note, 15 * K, Dim, Font, (row.Value?.Invoke() is { Length: > 0 } || row.Button is not null || row.Meter is not null ? 600 : 800) * K, 1) : null;
         double y = b.Y + (b.Height - name.Height - (note?.Height + 2 * K ?? 0)) / 2, right = b.Right - 20 * K, middle = b.Y + b.Height / 2;
         dc.DrawText(name, new Point(b.X + 18 * K, y));
         if (note is not null) dc.DrawText(note, new Point(b.X + 18 * K, y + name.Height + 2 * K));
@@ -520,6 +557,12 @@ internal sealed class SettingsPage : Page
             dc.DrawRoundedRectangle(ButtonFill, null, new Rect(bar.X, bar.Y, bar.Width * percent / 100, bar.Height), 4 * K, 4 * K);
             dc.DrawEllipse(ButtonFill, null, new Point(bar.X + bar.Width * percent / 100, middle), 10 * K, 10 * K);
             Write(dc, $"{percent}%", right, middle - 13 * K, 19 * K, Fore, Font, right: true);
+        }
+        else if (row.Meter is { } meter)
+        {
+            var bar = new Rect(right - 300 * K, middle - 4 * K, 300 * K, 8 * K);
+            dc.DrawRoundedRectangle(on ? Dim : Focus, null, bar, 4 * K, 4 * K);
+            dc.DrawRoundedRectangle(Heard, null, new Rect(bar.X, bar.Y, bar.Width * meter() / 100, bar.Height), 4 * K, 4 * K);
         }
         else if (row.Check is { } check)
         {

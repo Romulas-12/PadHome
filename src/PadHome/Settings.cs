@@ -29,6 +29,11 @@ internal sealed class Settings
     /// <summary>HDR зараз увімкнув PadHome. Записуємо, щоб повернути й тоді, коли PadHome закрився посеред гри.</summary>
     public bool HdrIsOurs { get; set; }
 
+    /// <summary>Динамік і мікрофон геймпада, під'єднаного кабелем.</summary>
+    public bool PadSound { get; set; }
+    /// <summary>Вихід звуку, який був до під'єднання геймпада.</summary>
+    public string? PadSoundOutput { get; set; }
+
     public static Settings Current { get; } = Load();
 
     private static Settings Load() => SafeFile.Read<Settings>(FilePath, Log.Write) ?? new();

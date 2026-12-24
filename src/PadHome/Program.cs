@@ -86,6 +86,13 @@ internal static class Program
         using var stop = new CancellationTokenSource();
         var pad = new PadReader(TimeSpan.FromMilliseconds(800), e => _app.Dispatcher.BeginInvoke(() => OnPad(e)), OnPadState);
         var work = Task.Run(() => pad.RunAsync(stop.Token));
+        PadSound.Keep += id => _app.Dispatcher.BeginInvoke(() => { Settings.Current.PadSoundOutput = id; Settings.Current.Save(); });
+        PadSound.Ready += () => _app.Dispatcher.BeginInvoke(() =>
+        {
+            if (Native.SessionOnScreen && !_home.InFront)
+                (_toast ??= new Toast()).Show(Paint.PadIcon, PadSound.Headphones ? T("Навушники й мікрофон геймпада працюють", "Controller headphones and microphone are on") : T("Динамік і мікрофон геймпада працюють", "Controller speaker and microphone are on"));
+        });
+        var sound = Task.Run(() => PadSound.RunAsync(stop.Token));
         if (args.Contains("--open-start")) _home.ShowPage(PageId.Apps);
         else if (!args.Contains("--background")) _home.Show();
 
@@ -94,7 +101,7 @@ internal static class Program
         _app.Run();
         waiting.Unregister(null);
         stop.Cancel();
-        work.Wait(2000);
+        Task.WaitAll([work, sound], 2000);
         return 0;
     }
 
