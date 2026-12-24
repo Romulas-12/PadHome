@@ -450,6 +450,57 @@ Check("steam owner", owned42.Of("5") && !owned42.Of("6") && !owned42.Of(null) &&
 Check("battle.net played games", BattleNetConfig.Played("""{"Games":{"battle_net":{"ServerUid":"1"},"wowf":{"ServerUid":"","LastPlayed":"1766580000"},"pro":{"LastPlayed":"0"}}}""").SetEquals(["wowf"])
     && BattleNetConfig.Played("[]").Count == 0 && BattleNetConfig.Played("{").Count == 0);
 
+
+// Discord
+static System.Text.Json.Nodes.JsonNode J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s)!;
+static string Member(string id, string extra = "", string state = "") => "{\"nick\":\"N" + id + "\",\"volume\":100,\"mute\":false" + extra + ",\"voice_state\":{" + state + "},\"user\":{\"id\":\"" + id + "\",\"username\":\"u" + id + "\"}}";
+var voice = new DiscordVoice();
+voice.Enter(J("{\"id\":\"c1\",\"guild_id\":\"g1\",\"name\":\"Raid\",\"voice_states\":[" + Member("1") + "," + Member("2", state: "\"self_mute\":true") + "]}"));
+Check("discord channel", voice.Channel == "c1" && voice.Guild == "g1" && voice.People is [{ Name: "N1", Muted: false }, { Muted: true }]);
+Check("discord someone joins", voice.Apply("VOICE_STATE_CREATE", J(Member("3"))) && voice.People.Count == 3);
+Check("discord same state is no news", !voice.Apply("VOICE_STATE_UPDATE", J(Member("3"))));
+Check("discord volume changes", voice.Apply("VOICE_STATE_UPDATE", J(Member("3").Replace("\"volume\":100", "\"volume\":59.6"))) && voice.People[2].Volume == 60);
+Check("discord speaking", voice.Apply("SPEAKING_START", J("{\"user_id\":\"3\"}")) && voice.Talks("3") && !voice.Apply("SPEAKING_START", J("{\"user_id\":\"9\"}")) && voice.Apply("SPEAKING_STOP", J("{\"user_id\":\"3\"}")) && !voice.Talks("3"));
+voice.Apply("SPEAKING_START", J("{\"user_id\":\"3\"}"));
+Check("discord someone leaves", voice.Apply("VOICE_STATE_DELETE", J(Member("3"))) && voice.People.Count == 2 && !voice.Talks("3"));
+Check("discord mute", voice.Apply("VOICE_SETTINGS_UPDATE", J("{\"mute\":true,\"deaf\":false}")) && voice.Muted && !voice.Apply("VOICE_SETTINGS_UPDATE", J("{\"mute\":true,\"deaf\":false}")));
+voice.Enter(null);
+Check("discord left", voice.Channel is null && voice.People.Count == 0 && voice.Muted);
+Check("discord strange json", DiscordPerson.Parse(J("[1]")[0]) is null && DiscordPerson.Parse(J("{\"user\":{\"id\":5}}")) is null && !voice.Apply("SPEAKING_START", null) && DiscordChannels.Voice(null).Count == 0 && DiscordChannels.Guilds(J("{\"guilds\":7}")).Count == 0);
+Check("discord name without nick", DiscordPerson.Parse(J("{\"nick\":null,\"user\":{\"id\":\"1\",\"username\":\"u\",\"global_name\":\"G\"}}"))?.Name == "G");
+Check("discord voice channels only", DiscordChannels.Voice(J("{\"channels\":[{\"id\":\"1\",\"name\":\"a\",\"type\":0},{\"id\":\"2\",\"name\":\"b\",\"type\":2}]}")) is [{ Id: "2", Name: "b" }]);
+var detailed = new DiscordChannel("1", "a", null).With(J("{\"position\":7,\"voice_states\":[{},{}]}"));
+Check("discord channel details", detailed is { People: 2, Position: 7 } && detailed.With(null) is { People: null, Position: 7 });
+Check("discord initials", new DiscordGuild("1", "вечірні ігри разом").Initials == "ВІ" && new DiscordGuild("1", "🎮 Raid").Initials == "R" && new DiscordGuild("1", "").Initials == "");
+Check("discord unknown people", DiscordChannels.People(J("{\"id\":\"1\"}")) is null && DiscordChannels.People(J("{\"voice_states\":[]}")) == 0);
+
+Lang.Use("uk");
+var who = new Dictionary<string, string> { ["5"] = "Зоряна" };
+Check("discord text", DiscordText.Clean("**Привіт**, <@!5> і <@9> <a:wave:123> <#7> <@&3>\n\n\n> `так` ||секрет||", who) == "Привіт, @Зоряна і @… :wave: #канал @роль\nтак [спойлер]");
+Check("discord text keeps ordinary signs", DiscordText.Clean("a_b * c < 5 > 3 #1 |x|") == "a_b * c < 5 > 3 #1 |x|");
+static string Msg(string id, string text, string time = "2026-12-24T10:00:00+00:00", string more = "") => "{\"id\":\"" + id + "\",\"content\":\"" + text + "\",\"timestamp\":\"" + time + "\",\"author\":{\"id\":\"1\",\"username\":\"u\",\"global_name\":\"G\"}" + more + "}";
+Check("discord message", DiscordMessage.Parse(J(Msg("1", "x"))) is { Author: "G", Text: "x", AuthorId: "1" } && DiscordMessage.Parse(J(Msg("1", ""))) is null && DiscordMessage.Parse(J(Msg("1", "x", more: ",\"blocked\":true"))) is null && DiscordMessage.Parse(J("[]")) is null);
+Check("discord attachment", DiscordMessage.Parse(J(Msg("1", "", more: ",\"attachments\":[{\"content_type\":\"image/png\"},{\"filename\":\"a.zip\"}]")))?.Text == "[зображення]\n[a.zip]");
+var chat = new DiscordChat("c", "# a");
+chat.Fill(J("{\"messages\":[" + Msg("2", "b", "2026-12-24T10:05:00+00:00") + "," + Msg("1", "a") + "]}"));
+Check("discord chat from the oldest", chat.Read && chat.Messages.Select(m => m.Id).SequenceEqual(["1", "2"]));
+string Event(string id, string text, string channel = "c") => "{\"channel_id\":\"" + channel + "\",\"message\":" + Msg(id, text) + "}";
+Check("discord chat events", chat.Apply("MESSAGE_CREATE", J(Event("3", "c"))) && !chat.Apply("MESSAGE_CREATE", J(Event("4", "c", "other"))) && chat.Apply("MESSAGE_UPDATE", J(Event("3", "d"))) && !chat.Apply("MESSAGE_UPDATE", J(Event("8", "d")))
+    && chat.Messages is [_, _, { Text: "d" }] && chat.Apply("MESSAGE_DELETE", J("{\"channel_id\":\"c\",\"message\":{\"id\":\"3\"}}")) && chat.Messages.Count == 2);
+var recent = new DiscordRecent();
+recent.Add("a", "A"); recent.Add("b", "B"); recent.Add("a", "A");
+Check("discord recent", recent.Talks is [{ Channel: "a", Unread: 2 }, { Channel: "b", Unread: 1 }] && recent.Unread == 3);
+recent.Seen("a"); for (int i = 0; i < 20; i++) recent.Add("x" + i, "X");
+Check("discord recent is short", recent.Talks.Count == 8 && recent.Talks[0].Channel == "x19");
+Check("discord text channels", DiscordChannels.Text(J("{\"channels\":[{\"id\":\"1\",\"name\":\"a\",\"type\":0},{\"id\":\"2\",\"name\":\"b\",\"type\":2},{\"id\":\"3\",\"name\":\"n\",\"type\":5}]}")).Count == 2);
+
+// Кнопка мікрофона
+static byte[] MicReport(bool full, bool down, bool muted) { var r = new byte[78]; r[0] = (byte)(full ? 0x31 : 0x01); int at = full ? 11 : 10; r[at] = (byte)(down ? 4 : 0); r[at + 44] = (byte)(muted ? 4 : 0); return r; }
+string Mic(bool bluetooth, params (bool Down, bool Muted, int Ms)[] steps) { var b = new MicButton(); return string.Join(",", steps.Select(s => b.Update(MicReport(bluetooth, s.Down, s.Muted), bluetooth, Ms(s.Ms), out var m) ? m?.ToString() ?? "press" : null).OfType<string>()); }
+Check("mic button follows the controller", Mic(false, (false, false, 0), (true, false, 10), (true, true, 50), (false, true, 100), (false, true, 250), (false, true, 500)) == "True");
+Check("mic button turns it back on", Mic(false, (false, true, 0), (true, false, 10), (false, false, 250)) == "False");
+Check("mic button without own state", Mic(true, (false, false, 0), (true, false, 10), (false, false, 250), (true, false, 900), (true, false, 1200)) == "press,press");
+Check("mic button in a short report", !new MicButton().Update(new byte[78].Select((b, i) => (byte)(i == 0 ? 1 : 4)).ToArray(), true, Ms(0), out _));
 // Звук геймпада
 static byte[] Jack(byte state) { var r = new byte[64]; r[0] = 1; r[54] = state; return r; }
 Check("pad sound state", DualSenseAudio.Parse(Jack(0x08)) == (false, false) && DualSenseAudio.Parse(Jack(0x0B)) == (true, false) && DualSenseAudio.Parse(Jack(0x0C)) == (false, true));

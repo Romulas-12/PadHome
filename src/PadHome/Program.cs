@@ -84,7 +84,7 @@ internal static class Program
 
         var waiting = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => _app.Dispatcher.BeginInvoke(GoHome), null, Timeout.Infinite, false);
         using var stop = new CancellationTokenSource();
-        var pad = new PadReader(TimeSpan.FromMilliseconds(800), e => _app.Dispatcher.BeginInvoke(() => OnPad(e)), OnPadState);
+        var pad = new PadReader(TimeSpan.FromMilliseconds(800), e => _app.Dispatcher.BeginInvoke(() => OnPad(e)), OnPadState, muted => { if (Native.SessionOnScreen) foreach (var e in Extras.Active) e.MicButton(muted); });
         var work = Task.Run(() => pad.RunAsync(stop.Token));
         PadSound.Keep += id => _app.Dispatcher.BeginInvoke(() => { Settings.Current.PadSoundOutput = id; Settings.Current.Save(); });
         PadSound.Ready += () => _app.Dispatcher.BeginInvoke(() =>
@@ -99,6 +99,7 @@ internal static class Program
         // Лише коли екран уже намальовано: поки Windows перевіряє незнайому бібліотеку, інші бібліотеки цього процесу теж чекають, і вікно не з'явилося б.
         _app.Dispatcher.BeginInvoke(() => Task.Run(LoadStores), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         _app.Run();
+        Extras.StopAll();
         waiting.Unregister(null);
         stop.Cancel();
         Task.WaitAll([work, sound], 2000);
@@ -111,9 +112,19 @@ internal static class Program
         var time = Stopwatch.StartNew();
         try { Stores.Load(); }
         catch (Exception ex) { Log.Write($"Модулі: {ex}"); }
+        Extras.Found += e => e.News += Tell;
+        try { Extras.Load(); }
+        catch (Exception ex) { Log.Write($"Розширення: {ex}"); }
         if (time.ElapsedMilliseconds > 3000) Log.Write($"Модулі завантажувалися {time.Elapsed.TotalSeconds:F1} с");
         _app.Dispatcher.BeginInvoke(() => _home.StoresReady());
     }
+
+    private static void Tell(ExtraNews news) => _app.Dispatcher.BeginInvoke(() =>
+    {
+        if (!Native.SessionOnScreen) return;
+        _toast ??= new Toast();
+        if (news.Quick) _toast.ShowNow(news.Glyph, news.Text); else _toast.Show(news.Glyph, news.Text);
+    });
 
     private static readonly BatteryAlert LowBattery = new();
     private static Toast? _toast;

@@ -2,6 +2,22 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.10
+
+### Українською
+- Discord: значок правіше «Пуску» і невелике вікно під ним. Голосові канали, хто в них і хто говорить, мікрофон, гучність кожного друга, вихід із каналу. Вмикається в налаштуваннях, «Розширення»
+- Чати Discord: хто вам писав, канали груп і останні повідомлення. Відповідь відкривається в самому Discord
+- Повідомлення Discord поверх гри. Текст спершу приховано, його можна ввімкнути
+- Кнопка мікрофона на DualSense вимикає вас у Discord просто під час гри; через Bluetooth може не діяти
+- Доки Discord не схвалить PadHome, це розширення працює лише в запрошених користувачів
+
+### English
+- Discord: an icon to the right of Start and a small window under it. Voice channels, who is there and who is speaking, your microphone, the volume of each friend, disconnect. Turn it on in Settings, Extensions
+- Discord chats: who wrote to you, the channels of your servers and the last messages. A reply opens in Discord itself
+- Discord messages over the game. Their text is hidden until you turn it on
+- The microphone button of DualSense mutes you in Discord while you play; over Bluetooth it may not work
+- Until Discord approves PadHome, this extension works only for invited users
+
 ## 0.4.9
 
 ### Українською

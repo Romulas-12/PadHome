@@ -26,6 +26,7 @@ A home screen and Start for Windows 11 that you drive with a DualSense controlle
 - **Bluetooth:** add and remove devices from Settings. PadHome uses the Windows device list, so they also appear in Windows Settings.
 - **Stick cursor** in browsers, Discord and Telegram; press △ on a tile in Start to add or remove any app.
 - **Low battery notice** over the game at 15%.
+- **Discord** (Settings → Extensions, off by default): an icon to the right of Start opens a small window with your servers, their voice channels and the people in them. From there you join, mute yourself, change the volume of a friend, disconnect and read chats. Messages can appear over the game, and the microphone button of DualSense mutes you while you play. Discord does not let other apps send messages, so a reply opens in Discord itself. **Until Discord approves PadHome, only invited testers can connect it.**
 - **Extensions:** small folders like themes that you can add. For now they can only add apps to the stick cursor. See [extensions](extensions/README.md).
 - **Battery levels** by the clock: DualSense, ROG mice on an Omni receiver, and Bluetooth devices whose level Windows knows. Over Bluetooth, DualSense reports its level only after Steam or a game has switched it to full reports.
 - **Works beside Explorer.** PadHome does not replace the Windows shell. It changes the volume, the sound output, HDR and Bluetooth devices only when you ask it to.
@@ -85,6 +86,8 @@ PadHome opens the home screen. `--background` only waits for the PS button; `--o
 
 Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. The list of games in your library, identifiers only, is kept in the shared folder `%ProgramData%\PadHome\libraries`, where other users of this PC can read it. If you sign in to a store (Settings → Stores, optional), you do it on the store's own page in Microsoft Edge WebView2. PadHome does not read or store the password. The sign-in stays in a browser profile that Windows encrypts for your user, the list of games in `accounts`, and Sign out erases both. The list is read again twice a day and when you open all games. When you are signed in, what you type in the search of games is also sent to the Steam store, together with your Windows country for the prices; the menu of the store turns that off.
 
+If you connect Discord, PadHome controls the Discord app on this PC through its local interface. You confirm the permission in the Discord window; PadHome never sees the password. The permission is kept in `extras`, encrypted by Windows for your user, and renewed at Discord every few days. The volumes you chose for people are kept there too, by their Discord identifiers. Messages are only shown and never saved.
+
 Otherwise PadHome goes online for three things: once a week it asks Steam for the public list of achievements and their icons, it downloads artwork of your games, once, from the image servers of Steam and Blizzard (`--no-downloads` turns that off), and twice a day it asks GitHub for new versions of itself and its store modules (`--no-updates` turns that off). It installs an update only when you press Update.
 
 ## Game libraries
@@ -103,4 +106,4 @@ The icon is drawn by `dotnet run --project tools/IconMaker`.
 
 ## License
 
-Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). PadHome is not affiliated with Microsoft, Sony, Valve or Blizzard; product names belong to their owners.
+Copyright (C) 2026 Romulas-12. [GPL-3.0](LICENSE). PadHome is not affiliated with Microsoft, Sony, Valve, Blizzard or Discord; product names belong to their owners.

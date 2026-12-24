@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Перевіряє частини модуля Discord на живому Discord, без самої PadHome. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\extras\Discord\DiscordRpc.cs" />
+    <Compile Include="..\..\extras\Discord\DiscordLogic.cs" />
+    <Compile Include="..\..\extras\Discord\DiscordAuth.cs" />
+  </ItemGroup>
+</Project>

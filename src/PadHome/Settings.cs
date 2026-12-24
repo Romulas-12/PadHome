@@ -15,6 +15,8 @@ internal sealed class Settings
     /// <summary>Перемкнуті налаштування магазинів, «магазин:ключ».</summary>
     public List<string> StoreOptions { get; set; } = [];
     public List<string> ExtensionsOff { get; set; } = [];
+    /// <summary>Увімкнені розширення з кодом: на відміну від решти, спершу вони вимкнені.</summary>
+    public List<string> ExtrasOn { get; set; } = [];
     /// <summary>Курсор зі стика: що користувач додав і прибрав сам.</summary>
     public List<string> CursorOn { get; set; } = [];
     public List<string> CursorOff { get; set; } = [];
