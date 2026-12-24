@@ -106,8 +106,8 @@ internal sealed class Home
         Paint.Scale = HwndSource.FromHwnd(Handle).CompositionTarget.TransformToDevice.M11;   // чіткий текст і розмір чужих вікон
         ApplyStyle();
         _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
-        _window.PreviewKeyDown += (_, e) => { Touch(); if (Wake()) { e.Handled = true; return; } if (_splash is null && e.Key == System.Windows.Input.Key.Back && _power is null && !_extra.IsOpen && !_inMenu && !_confirm.IsOpen) { e.Handled = true; Current.Backspace(); Animate(); } };
-        _window.TextInput += (_, e) => { if (_splash is null && _power is null && !_extra.IsOpen && !_inMenu && !_confirm.IsOpen && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
+        _window.PreviewKeyDown += (_, e) => { Touch(); if (Wake()) { e.Handled = true; return; } if (Free && e.Key == System.Windows.Input.Key.Back && _power is null && !_extra.IsOpen && !_inMenu && !_confirm.IsOpen) { e.Handled = true; Current.Backspace(); Animate(); } };
+        _window.TextInput += (_, e) => { if (Free && _power is null && !_extra.IsOpen && !_inMenu && !_confirm.IsOpen && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
         Accounts.Changed += () => { Ready(_disk); _all.Changed(); _settings.Reread("stores"); };
         Covers.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
@@ -120,7 +120,7 @@ internal sealed class Home
         {
             Input.Use(Device.Mouse);
             Touch();
-            if (Wake() || _splash is not null) return;
+            if (Wake() || !Free) return;
             if (_extra.IsOpen) _extra.Wheel(-e.Delta / 120.0 * 100 * _k);
             else if (_power is null && !_confirm.IsOpen) Current.Wheel(e.GetPosition(_surface), -e.Delta / 120.0 * 170 * _k);
             Animate();
@@ -248,12 +248,13 @@ internal sealed class Home
 
     public void ShowPage(PageId page) { Go(page); Show(); }
 
-    public void Hide() { Uncover(IntPtr.Zero); _window.Hide(); }
+    public void Hide() { _intro = null; Uncover(IntPtr.Zero); _window.Hide(); }
 
     private void Go(PageId page)
     {
         _inMenu = false;
         _splash = null;
+        if (page != PageId.Home) _intro = null;
         _extra.Close();
         Wake();
         if (page != _page)
@@ -306,6 +307,7 @@ internal sealed class Home
         _alone = alone;
         if (games is not null && Stores.Ready) Libraries.Refresh(games, alone, g => g.Own);
         Ready(games);
+        _intro?.Clock.Arrived();
     }
 
     private bool Mine(string id) => _alone || Libraries.Has(id);
@@ -596,6 +598,32 @@ internal sealed class Home
     }
 
     // ---------- заставки ----------
+
+    private Intro? _intro;   // лише від запуску PadHome до готової бібліотеки
+
+    /// <summary>Перше, що видно після запуску.</summary>
+    public void ShowIntro() { _intro = new(); Show(); }
+
+    /// <summary>Натискання йдуть екрану, а не заставці.</summary>
+    private bool Free => _splash is null && _intro?.Clock.Holds != true;
+
+    /// <returns>true, якщо натискання дісталося заставці запуску.</returns>
+    private bool PressIntro()
+    {
+        if (_intro?.Clock is not { Holds: true } clock) return false;
+        clock.Press();
+        Animate();
+        return true;
+    }
+
+    private void StepIntro(double dt)
+    {
+        if (_intro is not { } intro) return;
+        intro.Clock.Step(dt);
+        if (!intro.Clock.Done) return;
+        Log.Write($"Заставка запуску: {intro.Report}");
+        _intro = null;
+    }
 
     private Game? _splash, _splashDrawn;   // гра, що відкривається; _splashDrawn ще гасне
     private TimeSpan _splashSince;
@@ -996,7 +1024,7 @@ internal sealed class Home
     public void Do(PadEvent e)
     {
         Touch();
-        if (Wake()) return;
+        if (Wake() || PressIntro()) return;
         if (_splash is not null) { if (e == PadEvent.Back) LeaveSplash(); return; }
         var before = Selected;
         (_hover, _over) = (-1, null);   // тепер керують не мишею
@@ -1017,7 +1045,7 @@ internal sealed class Home
         if (!Input.Moved(ref _mouse, p)) return;   // WPF повторює подію й тоді, коли змінився лише екран під нерухомою мишею
         Input.Use(Device.Mouse);
         Touch();
-        if (Wake() || _splash is not null) return;
+        if (Wake() || !Free) return;
         if (_power is not null)
         {
             int at = Array.FindIndex([.. Enumerable.Range(0, _power.Length)], i => PowerBox(i).Contains(p));
@@ -1136,7 +1164,7 @@ internal sealed class Home
     {
         Input.Use(Device.Mouse);
         Touch();
-        if (Wake() || _splash is not null) return;
+        if (Wake() || PressIntro() || _splash is not null) return;
         if (_power is { } power)
         {
             // Повз меню: просто закрити, нічого під ним не натискаючи.
@@ -1188,7 +1216,8 @@ internal sealed class Home
         moving |= _here.Step(HereSpan(), dt);
         moving |= _menuGlide.Step(MenuBox(_item), _inMenu && !Input.Mouse, dt);
 
-        var art = Current.Backdrop ?? _art;   // «Пуск» лишає тінь останньої гри
+        StepIntro(dt);
+        var art = _intro?.Clock.Holds == true ? null : Current.Backdrop ?? _art;   // «Пуск» лишає тінь останньої гри
         if (art?.Id != _art?.Id) { _oldArt = _art; _art = art; _artShown = 0; }
         else _art = art;   // та сама гра, але картинки могли довантажитися
         moving |= Ease.To(ref _artShown, 1, dt, 6);
@@ -1200,7 +1229,7 @@ internal sealed class Home
         moving |= Ease.To(ref _awardShown, _award is null || _message is not null ? 0 : 1, dt, 12);   // звичайне повідомлення стоїть на тому самому місці
         moving |= Ease.To(ref _splashShown, _splash is null ? 0 : 1, dt, 9);
         moving |= Ease.To(ref _saverShown, _saver ? 1 : 0, dt, _saver ? 2 : 12);
-        _animating = moving || _message is not null || _splash is not null;   // поки щось запускається, крутиться кільце
+        _animating = moving || _message is not null || _splash is not null || _intro is not null;   // поки щось запускається, крутиться кільце
         _back.InvalidateVisual();
         if (all || _animating || _saver) _surface.InvalidateVisual();
         if (!_animating) FollowFrames(false);
@@ -1252,6 +1281,19 @@ internal sealed class Home
     }
 
     private void Draw(DrawingContext dc)
+    {
+        if (_intro is not { } intro) { DrawAll(dc); return; }
+        if (intro.Clock.Home is > 0 and var home)
+        {
+            dc.PushOpacity(home);
+            dc.PushTransform(new TranslateTransform(0, (1 - home) * 46 * _k));
+            DrawAll(dc);
+            dc.Pop(); dc.Pop();
+        }
+        intro.Draw(dc, _w, _h, _k);
+    }
+
+    private void DrawAll(DrawingContext dc)
     {
         if (_turn < 1 && Themes.Current.Transition != "none")
         {
@@ -1306,6 +1348,7 @@ internal sealed class Home
     private void DrawArt(DrawingContext dc)
     {
         double clarity = _turn < 1 ? _pages[_from].Clarity * (1 - _turn) + Current.Clarity * _turn : Current.Clarity;
+        if (_intro is { } intro) clarity *= intro.Clock.Home;
         void One(Game? game, double opacity)
         {
             if (game?.Hero is null || opacity <= 0.01 || !Themes.Current.GameArt) return;

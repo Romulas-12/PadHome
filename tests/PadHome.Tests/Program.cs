@@ -523,5 +523,30 @@ Check("output chosen later: leave it", guard.Update("pad", "pad", both, false) i
 Check("output gone: leave it", guard.Update("pad", "pad", ["pad"], true) is null && guard.Update(null, "pad", both, true) is null);
 Check("output from the last run", new OutputGuard("tv").Update("pad", "pad", both, true) == "tv");
 
+// Заставка запуску
+static IntroClock Play(double seconds, double? ready = null, double? press = null)
+{
+    var c = new IntroClock();
+    for (int i = 0; i < Math.Round(seconds * 100); i++)
+    {
+        if (ready is { } r && i == (int)Math.Round(r * 100)) c.Arrived();
+        if (press is { } p && i == (int)Math.Round(p * 100)) c.Press();
+        c.Step(0.01);
+    }
+    return c;
+}
+Check("intro plays to the end when the library is quick", Play(2, 0.3) is { Holds: true } && Play(2.2, 0.3) is { Holds: false, Done: false } && Play(3.2, 0.3) is { Done: true, Home: 1 });
+Check("intro waits for a slow library", Play(8.9, 9) is { Holds: true, Message: 1 } && Play(9.1, 9) is { Holds: false } && Play(3.9) is { Message: 0 });
+Check("intro gives up", Play(19.9).Holds && !Play(20.1).Holds);
+Check("intro skipped when ready", Play(1.1, 0.5, 1) is { Holds: false, Cut: not null, End: null } && Play(1.7, 0.5, 1).Done);
+Check("intro skipped as soon as ready", Play(2.9, 3, 1) is { Holds: true } && Play(3.1, 3, 1) is { Holds: false, Cut: not null });
+Check("intro lets go of a long wait", Play(5.1, null, 5) is { Holds: false, Cut: not null });
+Check("intro press after the end changes nothing", Play(2.6, 0.3, 2.4) is { Cut: null, End: not null });
+var sparks = Spark.Lay((x, y) => y < 128 ? 0 : 2);
+Check("intro sparks all land before the end", sparks.Count > 5000 && sparks.All(s => s.At < IntroClock.Least && s.At > 0.5 && s.Sits(IntroClock.Least, 0) && s.Fly(IntroClock.Least, 0) is null));
+Check("intro sparks all leave", sparks.All(s => !s.Sits(3, 0.31) && s.Fly(3, 0.95) is null && s.Fly(3, s.Out + 0.1) is not null));
+Check("intro sparks land without a jump", sparks.All(s => s.Fly(s.At - 0.001, 0) is { Near: > 0.99, Opacity: > 0.99 }));
+Check("intro sparks leave no gaps", Spark.Step / Math.Sqrt(3) < Spark.Radius);
+
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

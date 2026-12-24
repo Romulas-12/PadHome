@@ -339,7 +339,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         }
         if (!_loaded || _games.Count == 0)
         {
-            Write(dc, _loaded ? T("Ігор ще нема", "No games yet") : T("Читаю бібліотеки…", "Reading your libraries…"), Left * K, 330 * K, 40 * K, Fore, Light);
+            Write(dc, _loaded ? T("Ігор ще нема", "No games yet") : T("Готую бібліотеку…", "Getting your library ready…"), Left * K, 330 * K, 40 * K, Fore, Light);
             if (_loaded) Write(dc, T("Відкрийте «+» і встановіть або додайте гру.", "Open the plus tile and install or add a game."), Left * K, 390 * K, 20 * K, Dim, Font);
             if (!_loaded) return;
         }

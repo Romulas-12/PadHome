@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\PadHome\PadLogic.cs" />
     <Compile Include="..\..\src\PadHome\UiLogic.cs" />
+    <Compile Include="..\..\src\PadHome\IntroLogic.cs" />
     <Compile Include="..\..\src\PadHome\ThemeLogic.cs" />
     <Compile Include="..\..\src\PadHome\ExtensionLogic.cs" />
     <Compile Include="..\..\src\PadHome\Lang.cs" />

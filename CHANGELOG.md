@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.11
+
+### Українською
+- Заставка під час запуску: значок PadHome складається з іскор, а коли бібліотека готова, розсипається й відкриває головний екран. Будь-яка кнопка її пропускає
+
+### English
+- An intro at startup: the PadHome icon is built from sparks, then scatters into the home screen once your library is ready. Any button skips it
+
 ## 0.4.10
 
 ### Українською

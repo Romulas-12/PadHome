@@ -94,7 +94,7 @@ internal static class Program
         });
         var sound = Task.Run(() => PadSound.RunAsync(stop.Token));
         if (args.Contains("--open-start")) _home.ShowPage(PageId.Apps);
-        else if (!args.Contains("--background")) _home.Show();
+        else if (!args.Contains("--background")) _home.ShowIntro();
 
         // Лише коли екран уже намальовано: поки Windows перевіряє незнайому бібліотеку, інші бібліотеки цього процесу теж чекають, і вікно не з'явилося б.
         _app.Dispatcher.BeginInvoke(() => Task.Run(LoadStores), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
