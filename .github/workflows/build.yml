@@ -20,4 +20,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: PadHome
-          path: package
+          path: |
+            package
+            installer/bin/Release/net48/PadHome-Setup.exe

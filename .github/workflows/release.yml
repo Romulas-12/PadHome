@@ -27,4 +27,5 @@ jobs:
           Set-Content notes.md $notes
           ./packaging/build-package.ps1
           Compress-Archive package/* "PadHome-$version.zip"
-          gh release create $env:TAG "PadHome-$version.zip" --verify-tag --title "PadHome $version" --notes-file notes.md
+          # Інсталятор без номера в назві: посилання на останній завжди те саме.
+          gh release create $env:TAG "PadHome-$version.zip" installer/bin/Release/net48/PadHome-Setup.exe --verify-tag --title "PadHome $version" --notes-file notes.md

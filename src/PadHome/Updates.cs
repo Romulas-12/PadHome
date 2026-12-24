@@ -77,7 +77,7 @@ internal static class Updates
             }
             Status = Lang.T("Встановлюю, PadHome зараз перезапуститься…", "Installing, PadHome will restart now…");
             Changed?.Invoke();
-            var folder = UpdateFiles.Unpack(archive, Root, release);
+            var folder = UpdateFiles.Unpack(archive, Root, release, Windows.ApplicationModel.Package.Current.Id.Name);
             Modules.Introduce(Directory.EnumerateFiles(folder, "PadHome*.dll", SearchOption.AllDirectories));
             File.Delete(archive);   // далі нас закриють, і finally вже не спрацює
             Log.Write($"Оновлення: {Current} → {release.Version}");

@@ -2,6 +2,16 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.7
+
+### Українською
+- Інсталятор PadHome-Setup.exe: ставить усе потрібне, а потім уміє оновити, полагодити чи видалити PadHome
+- PadHome тепер можуть мати кілька користувачів одного ПК, і в кожного він оновлюється сам
+
+### English
+- An installer, PadHome-Setup.exe: it installs everything PadHome needs, and later updates, repairs or uninstalls it
+- Several users of one PC can have PadHome now, and it updates itself for each of them
+
 ## 0.4.6
 
 ### Українською

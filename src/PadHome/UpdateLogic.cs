@@ -55,9 +55,12 @@ public sealed record Release(Version Version, string Body, string Address, strin
 /// <summary>Кожна версія лежить у власній теці, тому нова не чіпає файлів тієї, що працює.</summary>
 public static class UpdateFiles
 {
+    private const string Package = "PadHome";
+
     /// <summary>Перевіряє архів і розпаковує поруч з іншими версіями.</summary>
     /// <returns>Тека нової версії. Кидає InvalidDataException, якщо це не той файл.</returns>
-    public static string Unpack(string archive, string root, Release release)
+    /// <param name="package">Назва пакета, під якою PadHome встановлено тут. Windows дає непідписаний пакет з однією назвою лише одному користувачеві ПК, тож у другого вона інша, і оновлення має її зберегти.</param>
+    public static string Unpack(string archive, string root, Release release, string package = Package)
     {
         using (var stream = File.OpenRead(archive))
             if (stream.Length != release.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != release.Sha256) throw new InvalidDataException("файл пошкоджено або підмінено");
@@ -67,6 +70,11 @@ public static class UpdateFiles
         var manifest = Path.Combine(draft, "AppxManifest.xml");
         if (!File.Exists(Path.Combine(draft, "PadHome.exe")) || !File.Exists(manifest)
             || !Regex.IsMatch(File.ReadAllText(manifest), $@"<Identity Name=""PadHome"" [^>]*Version=""{Regex.Escape(release.Version.ToString())}\.0""")) throw new InvalidDataException("у файлі інша версія або не PadHome");
+        if (package != Package)
+        {
+            if (!Regex.IsMatch(package, @"\A[A-Za-z0-9.-]{3,50}\z")) throw new InvalidDataException("неприпустима назва пакета");
+            File.WriteAllText(manifest, File.ReadAllText(manifest).Replace($"<Identity Name=\"{Package}\" ", $"<Identity Name=\"{package}\" "));
+        }
         if (Directory.Exists(target)) Directory.Delete(target, true);
         Directory.Move(draft, target);
         return target;

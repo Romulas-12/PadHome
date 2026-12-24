@@ -8,7 +8,7 @@ A home screen and Start for Windows 11 that you drive with a DualSense controlle
 
 <sub>The games in the pictures are made up.</sub>
 
-**Status: early.** The home screen and Start work. There is no installer yet, so it takes a few steps: [Install](#install). The interface is in English and Ukrainian.
+**Status: early.** The home screen and Start work. [Install](#install) The interface is in English and Ukrainian.
 
 ## What it does
 
@@ -54,19 +54,21 @@ Steam may open Big Picture on the PS button as well. To stop it, turn off the Gu
 
 ## Install
 
-1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), x64.
-2. Download `PadHome-X.Y.Z.zip` from the [latest release](https://github.com/Romulas-12/PadHome/releases/latest).
-3. Just to try it, unpack the archive and run `PadHome.exe`. PadHome does not update itself this way.
-4. For PadHome to update itself and to be the home app of Xbox mode, turn on Developer Mode in Windows Settings and run in PowerShell:
+1. Download [PadHome-Setup.exe](https://github.com/Romulas-12/PadHome/releases/latest/download/PadHome-Setup.exe) and run it.
+2. Windows may warn about an unknown publisher, because the file is not signed: More info → Run anyway.
+3. The installer shows what is missing and installs it when you press the button: the .NET 10 Desktop Runtime from Microsoft and the latest PadHome from here. Every file is checked against its checksum.
 
-```powershell
-$version = "X.Y.Z"   # number of the release
-$folder = "$env:LOCALAPPDATA\Programs\PadHome\$version"
-Expand-Archive "$HOME\Downloads\PadHome-$version.zip" $folder
-Add-AppxPackage -Register "$folder\AppxManifest.xml"
-```
+You need Windows 11 24H2 or later, x64. PadHome is installed for the current user only; administrator permission is asked for once, for .NET and Developer Mode.
 
-Developer Mode is needed because the package is not signed yet. It lets Windows install unsigned apps, so leave it off if that does not suit you. Windows gives such a package to one user of the PC only. To remove it: `Get-AppxPackage PadHome | Remove-AppxPackage`, then delete the folder.
+**Windows Developer Mode** is needed for PadHome to update itself and to be the home app of Xbox mode, because its package is not signed yet. It lets Windows install unsigned apps, so if that does not suit you, clear the box: PadHome will work, and you can update it with the same installer.
+
+Run the installer again to repair or uninstall PadHome. .NET and Developer Mode stay after that.
+
+<details><summary>Without the installer</summary>
+
+Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), x64, unpack `PadHome-X.Y.Z.zip` from the [latest release](https://github.com/Romulas-12/PadHome/releases/latest) into `%LOCALAPPDATA%\Programs\PadHome\X.Y.Z` and run `PadHome.exe`. For it to update itself, turn on Developer Mode and run `Add-AppxPackage -Register` in PowerShell for the `AppxManifest.xml` in that folder.
+
+</details>
 
 ![The sorting list](docs/images/sorting.png)
 

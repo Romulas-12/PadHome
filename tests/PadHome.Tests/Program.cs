@@ -291,6 +291,9 @@ Check("update with another version or name is refused", Refused(Pack("1.2.4.0"))
 Check("update cannot write outside its folder", Refused(Pack("1.2.3.0", entry: "../../evil.exe")) && !File.Exists(Path.Combine(temp, "evil.exe")));
 var good = Pack("1.2.3.0");
 Check("changed file is refused", Refused((good.File, good.Release with { Sha256 = new string('0', 64) })) && Refused((good.File, good.Release with { Size = 1 })));
+bool Named(string package, string expected) => UpdateFiles.Unpack(good.File, Path.Combine(temp, "named"), good.Release, package) is var made && File.ReadAllText(Path.Combine(made, "AppxManifest.xml")) is var text && text.Contains($"<Identity Name=\"{expected}\" ") && text.Contains("Publisher=\"CN=PadHome\"") && text.Contains("1.2.3");
+Check("update keeps the name of the package", Named("PadHome", "PadHome") && Named("PadHome.Second", "PadHome.Second"));
+Check("update refuses a strange package name", new[] { "", "a", "Pad Home", "Pad\"Home", "../PadHome" }.All(n => { try { UpdateFiles.Unpack(good.File, Path.Combine(temp, "strange"), good.Release, n); return false; } catch (InvalidDataException) { return true; } }));
 Check("update is unpacked next to other versions", UpdateFiles.Unpack(good.File, Path.Combine(temp, "root"), good.Release) is var made && File.Exists(Path.Combine(made, "PadHome.exe")) && !Directory.Exists(made + ".new") && Path.GetFileName(made) == "1.2.3");
 Directory.Delete(temp, true);
 Check("one previous version is kept", UpdateFiles.Old(["a/0.9.0", "a/0.10.0", "a/0.2.0", "a/1.0.0", "a/1.1.0", "a/notes"], new(1, 0, 0)).SequenceEqual(["a/0.9.0", "a/0.2.0"]));
@@ -348,6 +351,28 @@ Check("sleep: cancelled", sleep.Update(Sec(400), false, false) == SleepStep.Off)
 var hdr = new HdrWatch();
 Check("hdr stays while a game runs or restarts itself", !hdr.Off(Sec(0), true) && !hdr.Off(Sec(10), false) && !hdr.Off(Sec(17), false) && !hdr.Off(Sec(17.5), true) && !hdr.Off(Sec(20), false) && !hdr.Off(Sec(27.9), false));
 Check("hdr goes off once after the game", hdr.Off(Sec(28), false) && !hdr.Off(Sec(28.5), false));
+
+// Інсталятор
+string zipSum = new('a', 64), netSum = new('b', 128);
+string Latest(string tag, string file, string digest, string url = "") => $$"""{"tag_name":"{{tag}}","draft":false,"prerelease":false,"assets":[{"name":"PadHome-Setup.exe","size":5},{"name":"{{file}}","size":8300000,"digest":"{{digest}}","browser_download_url":"{{(url.Length > 0 ? url : $"https://github.com/Romulas-12/PadHome/releases/download/{tag}/{file}")}}"}]}""";
+Check("setup: latest PadHome", PadHome.Setup.SetupLogic.PadHome(Latest("v0.4.7", "PadHome-0.4.7.zip", "sha256:" + zipSum)) is { Size: 8300000 } found && found.Version == new Version(0, 4, 7) && found.Hash == zipSum);
+Check("setup: refuses other files", PadHome.Setup.SetupLogic.PadHome(Latest("v0.4.7", "PadHome-0.4.6.zip", "sha256:" + zipSum)) is null && PadHome.Setup.SetupLogic.PadHome(Latest("v0.4.7", "PadHome-0.4.7.zip", "")) is null && PadHome.Setup.SetupLogic.PadHome(Latest("v0.4.7", "PadHome-0.4.7.zip", "sha256:" + zipSum, "https://example.com/PadHome-0.4.7.zip")) is null && new[] { "", "[]", "{}", "<html>" }.All(j => PadHome.Setup.SetupLogic.PadHome(j) is null));
+string Dotnet(string version, string url) => "{\"windowsdesktop\":{\"version\":\"" + version + "\",\"files\":[{\"name\":\"windowsdesktop-runtime-win-arm64.exe\",\"url\":\"x\",\"hash\":\"y\"},{\"name\":\"windowsdesktop-runtime-win-x64.exe\",\"url\":\"" + url + "\",\"hash\":\"" + netSum.ToUpperInvariant() + "\"}]}}";
+string official = "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.16/a.exe";
+Check("setup: newest .NET, without previews", PadHome.Setup.SetupLogic.Runtime($$"""{"releases":[{{Dotnet("10.1.0-rc.1", official)}},{{Dotnet("10.0.16", official)}},{{Dotnet("10.0.15", official)}}]}""") is { } net && net.Version == new Version(10, 0, 16) && net.Hash == netSum);
+Check("setup: .NET only from Microsoft", PadHome.Setup.SetupLogic.Runtime($$"""{"releases":[{{Dotnet("10.0.16", "https://builds.dotnet.microsoft.com.example.com/a.exe")}}]}""") is null && PadHome.Setup.SetupLogic.Runtime("{}") is null);
+Check("setup: is .NET 10 here", PadHome.Setup.SetupLogic.HasRuntime([@"C:\x\8.0.4", @"C:\x\10.0.3"]) && !PadHome.Setup.SetupLogic.HasRuntime([@"C:\x\9.0.1", @"C:\x\10.0.0-rc.1"]) && !PadHome.Setup.SetupLogic.HasRuntime([]));
+using (var bytes = new MemoryStream("PadHome"u8.ToArray()))
+{
+    string sum = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray())), longSum = Convert.ToHexString(System.Security.Cryptography.SHA512.HashData(bytes.ToArray()));
+    bool Fits(string h) { bytes.Position = 0; return PadHome.Setup.SetupLogic.Matches(bytes, h); }
+    Check("setup: checksums", Fits(sum) && Fits(longSum.ToLowerInvariant()) && !Fits(zipSum) && !Fits(netSum) && !Fits(""));
+}
+string other = PadHome.Setup.SetupLogic.OtherName("S-1-5-21-1-2-3-1003");
+string manifestText = "<Identity Name=\"PadHome\" Publisher=\"CN=PadHome\" Version=\"0.4.7.0\" />";
+Check("setup: another name for the second user", other.Length == 17 && other == PadHome.Setup.SetupLogic.OtherName("S-1-5-21-1-2-3-1003") && other != PadHome.Setup.SetupLogic.OtherName("S-1-5-21-1-2-3-1004")
+    && PadHome.Setup.SetupLogic.Rename(manifestText, new Version(0, 4, 7), other) == manifestText.Replace("Name=\"PadHome\"", $"Name=\"{other}\"") && PadHome.Setup.SetupLogic.Rename(manifestText, new Version(0, 4, 8), other) is null);
+Check("setup: what is installed", PadHome.Setup.SetupLogic.Installed(["Microsoft.X_1.0.0.0_x64__8wekyb3d8bbwe", $"{other}_0.4.7.1_x64__1afdm7j3axrdm"]) is { } have && have.Name == other && have.Family == other + "_1afdm7j3axrdm" && have.Version == new Version(0, 4, 7) && PadHome.Setup.SetupLogic.Installed(["PadHomeOther_1.0.0.0_x64__1afdm7j3axrdm"]) is null);
 
 // Файл досягнень Steam: лічильник 59 має біти 0 і 3, лічильник 2 лише число.
 static byte[] Kv(params object[] parts) { using var m = new MemoryStream(); foreach (var p in parts) { if (p is byte b) m.WriteByte(b); else if (p is int n) m.Write(BitConverter.GetBytes(n)); else { m.Write(System.Text.Encoding.UTF8.GetBytes((string)p)); m.WriteByte(0); } } return m.ToArray(); }

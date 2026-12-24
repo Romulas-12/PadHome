@@ -8,7 +8,7 @@
 
 <sub>Ігри на зображеннях вигадані.</sub>
 
-**Стан: початок роботи.** Головний екран і «Пуск» працюють. Встановлювача ще нема, тому кроків кілька: [Встановлення](#встановлення). Інтерфейс українською й англійською.
+**Стан: початок роботи.** Головний екран і «Пуск» працюють. [Встановлення](#встановлення) Інтерфейс українською й англійською.
 
 ## Що вміє
 
@@ -54,19 +54,21 @@ Steam на кнопку PS може й сам відкривати Big Picture. 
 
 ## Встановлення
 
-1. Встановіть [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) x64.
-2. Завантажте `PadHome-X.Y.Z.zip` з [останнього випуску](https://github.com/Romulas-12/PadHome/releases/latest).
-3. Щоб просто спробувати, розпакуйте архів і запустіть `PadHome.exe`. Так PadHome не оновлює себе сам.
-4. Щоб PadHome оновлювався сам і міг бути домашнім застосунком режиму Xbox, увімкніть у «Параметрах» Windows режим розробника і виконайте в PowerShell:
+1. Завантажте [PadHome-Setup.exe](https://github.com/Romulas-12/PadHome/releases/latest/download/PadHome-Setup.exe) і запустіть.
+2. Windows може попередити про невідомого видавця, бо файл не підписаний: «Докладніше» → «Однаково виконати».
+3. Інсталятор покаже, чого бракує, і поставить це після вашого натискання: .NET 10 Desktop Runtime із сайту Microsoft і останній PadHome звідси. Кожен файл звіряється з контрольною сумою.
 
-```powershell
-$version = "X.Y.Z"   # номер випуску
-$folder = "$env:LOCALAPPDATA\Programs\PadHome\$version"
-Expand-Archive "$HOME\Downloads\PadHome-$version.zip" $folder
-Add-AppxPackage -Register "$folder\AppxManifest.xml"
-```
+Потрібна Windows 11 24H2 або новіша, x64. PadHome ставиться лише поточному користувачеві; дозвіл адміністратора треба один раз, для .NET і режиму розробника.
 
-Режим розробника потрібен, бо пакет ще не підписаний. Він дозволяє встановлювати непідписані застосунки, тож не вмикайте його, якщо це вам не підходить. Такий пакет Windows дає лише одному користувачеві ПК. Видалити: `Get-AppxPackage PadHome | Remove-AppxPackage`, потім стерти теку.
+**Режим розробника Windows** потрібен, щоб PadHome оновлювався сам і міг бути домашнім застосунком режиму Xbox: його пакет ще не підписаний. Він дозволяє Windows ставити непідписані застосунки, тож якщо це вам не підходить, зніміть галочку: PadHome працюватиме, а оновлювати його можна цим самим інсталятором.
+
+Запустіть інсталятор ще раз, щоб полагодити чи видалити PadHome. .NET і режим розробника після видалення лишаються.
+
+<details><summary>Без інсталятора</summary>
+
+Встановіть [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) x64, розпакуйте `PadHome-X.Y.Z.zip` з [останнього випуску](https://github.com/Romulas-12/PadHome/releases/latest) у `%LOCALAPPDATA%\Programs\PadHome\X.Y.Z` і запустіть `PadHome.exe`. Щоб він оновлювався сам, увімкніть режим розробника й виконайте в PowerShell `Add-AppxPackage -Register` для файлу `AppxManifest.xml` з цієї теки.
+
+</details>
 
 ![Випадний список сортування](docs/images/sorting.png)
 
