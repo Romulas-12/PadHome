@@ -62,7 +62,7 @@ internal sealed class SettingsPage : Page
         new("themes", "\uE771", T("Теми", "Themes"), () => T("Виберіть вигляд або додайте свій", "Choose a look or add your own"), () => []),
         new("screen", "\uE7F4", T("Екран", "Screen"), () => T("Заставка й HDR", "Screen saver and HDR"), ScreenRows),
         new("stores", "\uE719", T("Магазини", "Stores"), () => T("Підключені магазини", "Connected stores"), () => []),
-        new("extras", "\uEA86", T("Розширення", "Extensions"), () => T("Те, що ви додали до PadHome самі", "What you have added to PadHome"), ExtraRows),
+        new("extras", "\uEA86", T("Розширення", "Extensions"), () => T("Додаткові вміння PadHome", "Extra abilities of PadHome"), ExtraRows),
         new("language", "\uE774", T("Мова", "Language"), () => T("Мова PadHome", "PadHome language"), LanguageRows),
         new("update", "\uE896", T("Оновлення", "Updates"), () => $"PadHome {Updates.Current}", UpdateRows)
     ];
@@ -184,8 +184,16 @@ internal sealed class SettingsPage : Page
                 : new(s.Name, Button: () => T("Підключити", "Connect"), Press: () => { Back(); Save(c => c.StoresOff.Remove(s.Id)); });
     }
 
+    private void OpenExtra(IExtra e) => Open(new(e.Name, () => e.About, () =>
+    [
+        new(T("Увімкнено", "On"), T("Значок правіше «Пуску»", "An icon to the right of Start"), Press: () => { Extras.Switch(e, !Extras.IsOn(e)); Save(_ => { }); }, On: () => Extras.IsOn(e)),
+        .. Extras.IsOn(e) ? e.Options.Select(o => new Row(o.Name, o.Note, Press: o.Press is { } act ? () => { act(); _rows = null; } : null, On: o.On, Button: o.Button is { } text ? () => text : null)) : []
+    ]));
+
     private IEnumerable<Row> ExtraRows() =>
     [
+        .. Extras.All.Select(e => e.Client is null ? new Row(e.Name, T("Програму не встановлено на цьому ПК", "The app is not installed on this PC"))
+            : new Row(e.Name, e.About, Value: () => Extras.IsOn(e) ? T("Увімкнено", "On") : T("Вимкнено", "Off"), Press: () => OpenExtra(e))),
         .. Extensions.All.Select(e => new Row(Extensions.NameOf(e), e.Author, Press: () => Save(s => { if (!s.ExtensionsOff.Remove(e.Id)) s.ExtensionsOff.Add(e.Id); }), On: () => Extensions.IsOn(e))),
         new(T("Додати розширення", "Add an extension"), T("Відкриється тека: покладіть туди розширення або .zip і поверніться", "A folder opens: put the extension or a .zip there and come back"), Press: Extensions.OpenFolder, Button: () => T("Відкрити теку", "Open folder"))
     ];

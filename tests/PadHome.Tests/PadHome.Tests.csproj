@@ -23,5 +23,6 @@
     <Compile Include="..\..\src\PadHome\AchievementLogic.cs" />
     <Compile Include="..\..\stores\Steam\SteamLogic.cs" />
     <Compile Include="..\..\stores\BattleNet\BattleNetLogic.cs" />
+    <Compile Include="..\..\extras\Discord\DiscordLogic.cs" />
   </ItemGroup>
 </Project>

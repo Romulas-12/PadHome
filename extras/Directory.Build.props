@@ -1,0 +1,4 @@
+<Project>
+  <!-- Розширення з кодом збираються так само, як модулі магазинів. -->
+  <Import Project="..\stores\Directory.Build.props" />
+</Project>

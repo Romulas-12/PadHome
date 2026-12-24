@@ -450,5 +450,29 @@ Check("steam owner", owned42.Of("5") && !owned42.Of("6") && !owned42.Of(null) &&
 Check("battle.net played games", BattleNetConfig.Played("""{"Games":{"battle_net":{"ServerUid":"1"},"wowf":{"ServerUid":"","LastPlayed":"1766580000"},"pro":{"LastPlayed":"0"}}}""").SetEquals(["wowf"])
     && BattleNetConfig.Played("[]").Count == 0 && BattleNetConfig.Played("{").Count == 0);
 
+
+// Discord
+static System.Text.Json.Nodes.JsonNode J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s)!;
+static string Member(string id, string extra = "", string state = "") => "{\"nick\":\"N" + id + "\",\"volume\":100,\"mute\":false" + extra + ",\"voice_state\":{" + state + "},\"user\":{\"id\":\"" + id + "\",\"username\":\"u" + id + "\"}}";
+var voice = new DiscordVoice();
+voice.Enter(J("{\"id\":\"c1\",\"guild_id\":\"g1\",\"name\":\"Raid\",\"voice_states\":[" + Member("1") + "," + Member("2", state: "\"self_mute\":true") + "]}"));
+Check("discord channel", voice.Channel == "c1" && voice.Guild == "g1" && voice.People is [{ Name: "N1", Muted: false }, { Muted: true }]);
+Check("discord someone joins", voice.Apply("VOICE_STATE_CREATE", J(Member("3"))) && voice.People.Count == 3);
+Check("discord same state is no news", !voice.Apply("VOICE_STATE_UPDATE", J(Member("3"))));
+Check("discord volume changes", voice.Apply("VOICE_STATE_UPDATE", J(Member("3").Replace("\"volume\":100", "\"volume\":59.6"))) && voice.People[2].Volume == 60);
+Check("discord speaking", voice.Apply("SPEAKING_START", J("{\"user_id\":\"3\"}")) && voice.Talks("3") && !voice.Apply("SPEAKING_START", J("{\"user_id\":\"9\"}")) && voice.Apply("SPEAKING_STOP", J("{\"user_id\":\"3\"}")) && !voice.Talks("3"));
+voice.Apply("SPEAKING_START", J("{\"user_id\":\"3\"}"));
+Check("discord someone leaves", voice.Apply("VOICE_STATE_DELETE", J(Member("3"))) && voice.People.Count == 2 && !voice.Talks("3"));
+Check("discord mute", voice.Apply("VOICE_SETTINGS_UPDATE", J("{\"mute\":true,\"deaf\":false}")) && voice.Muted && !voice.Apply("VOICE_SETTINGS_UPDATE", J("{\"mute\":true,\"deaf\":false}")));
+voice.Enter(null);
+Check("discord left", voice.Channel is null && voice.People.Count == 0 && voice.Muted);
+Check("discord strange json", DiscordPerson.Parse(J("[1]")[0]) is null && DiscordPerson.Parse(J("{\"user\":{\"id\":5}}")) is null && !voice.Apply("SPEAKING_START", null) && DiscordChannels.Voice(null).Count == 0 && DiscordChannels.Guilds(J("{\"guilds\":7}")).Count == 0);
+Check("discord name without nick", DiscordPerson.Parse(J("{\"nick\":null,\"user\":{\"id\":\"1\",\"username\":\"u\",\"global_name\":\"G\"}}"))?.Name == "G");
+Check("discord voice channels only", DiscordChannels.Voice(J("{\"channels\":[{\"id\":\"1\",\"name\":\"a\",\"type\":0},{\"id\":\"2\",\"name\":\"b\",\"type\":2}]}")) is [{ Id: "2", Name: "b" }]);
+var detailed = new DiscordChannel("1", "a", null).With(J("{\"position\":7,\"voice_states\":[{},{}]}"));
+Check("discord channel details", detailed is { People: 2, Position: 7 } && detailed.With(null) is { People: null, Position: 7 });
+Check("discord initials", new DiscordGuild("1", "вечірні ігри разом").Initials == "ВІ" && new DiscordGuild("1", "🎮 Raid").Initials == "R" && new DiscordGuild("1", "").Initials == "");
+Check("discord unknown people", DiscordChannels.People(J("{\"id\":\"1\"}")) is null && DiscordChannels.People(J("{\"voice_states\":[]}")) == 0);
+
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

@@ -92,6 +92,7 @@ internal static class Program
         // Лише коли екран уже намальовано: поки Windows перевіряє незнайому бібліотеку, інші бібліотеки цього процесу теж чекають, і вікно не з'явилося б.
         _app.Dispatcher.BeginInvoke(() => Task.Run(LoadStores), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         _app.Run();
+        Extras.StopAll();
         waiting.Unregister(null);
         stop.Cancel();
         work.Wait(2000);
@@ -104,6 +105,8 @@ internal static class Program
         var time = Stopwatch.StartNew();
         try { Stores.Load(); }
         catch (Exception ex) { Log.Write($"Модулі: {ex}"); }
+        try { Extras.Load(); }
+        catch (Exception ex) { Log.Write($"Розширення: {ex}"); }
         if (time.ElapsedMilliseconds > 3000) Log.Write($"Модулі завантажувалися {time.Elapsed.TotalSeconds:F1} с");
         _app.Dispatcher.BeginInvoke(() => _home.StoresReady());
     }
