@@ -40,7 +40,7 @@ internal sealed class SteamStore : IQuietStore, ISearchStore, IAchievementStore
             var cache = Path.Combine(root, "appcache", "librarycache", app.Id);
             long last = Math.Max(app.LastPlayed, stats[app.Id, "LastPlayed"].Number);
             var cover = PadHome.Games.Art(cache, 450, "library_600x900.jpg", "library_capsule.jpg");
-            result.Add(new Game($"{Id}:{app.Id}", app.Name, Name, () => PadHome.Games.Open($"steam://rungameid/{app.Id}"))
+            result.Add(new Game($"{Id}:{app.Id}", app.Name, Name, () => Play(app.Id))
             {
                 LastPlayed = last > 0 ? DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime : null,
                 Total = TimeSpan.FromMinutes(stats[app.Id, "Playtime"].Number),
@@ -176,6 +176,13 @@ internal sealed class SteamStore : IQuietStore, ISearchStore, IAchievementStore
             return reader.ReadToEnd();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    /// <summary>Запуск гри. Якщо Steam ще не працює, він стартує в треї: інакше його вікно відкрилося б поверх гри.</summary>
+    private void Play(string id)
+    {
+        string address = $"steam://rungameid/{id}";
+        if (Client is { } client) PadHome.Games.Run(client, $"-silent \"{address}\""); else PadHome.Games.Open(address);
     }
 
     /// <summary>
