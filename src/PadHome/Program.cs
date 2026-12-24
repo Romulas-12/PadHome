@@ -47,6 +47,7 @@ internal static class Program
             e.Handled = true;
         };
         Artwork.Allowed = !args.Contains("--no-downloads");
+
         _home = new Home(() =>
         [
             new("\uE708", () => T("Сон", "Sleep"), Sleep, Sleeps: true),
@@ -72,10 +73,10 @@ internal static class Program
             check.Start();
         }
         var accounts = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
-        accounts.Tick += (_, _) => { accounts.Interval = TimeSpan.FromHours(1); Accounts.RefreshOld(); };
+        accounts.Tick += (_, _) => { if (!Stores.Ready) return; accounts.Interval = TimeSpan.FromHours(1); Accounts.RefreshOld(); };
         accounts.Start();
         var modules = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
-        modules.Tick += (_, _) => { modules.Stop(); Modules.Confirm(); };
+        modules.Tick += (_, _) => { if (!Stores.Ready) return; modules.Stop(); Modules.Confirm(); };
         modules.Start();
         RegisterHotKeys();
         // Windows віддає фокус щойно запущеній програмі, навіть коли її вікна сховані.
@@ -88,11 +89,23 @@ internal static class Program
         if (args.Contains("--open-start")) _home.ShowPage(PageId.Apps);
         else if (!args.Contains("--background")) _home.Show();
 
+        // Лише коли екран уже намальовано: поки Windows перевіряє незнайому бібліотеку, інші бібліотеки цього процесу теж чекають, і вікно не з'явилося б.
+        _app.Dispatcher.BeginInvoke(() => Task.Run(LoadStores), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         _app.Run();
         waiting.Unregister(null);
         stop.Cancel();
         work.Wait(2000);
         return 0;
+    }
+
+    private static void LoadStores()
+    {
+        Thread.Sleep(150);   // перші кадри: WPF саме довантажує своє
+        var time = Stopwatch.StartNew();
+        try { Stores.Load(); }
+        catch (Exception ex) { Log.Write($"Модулі: {ex}"); }
+        if (time.ElapsedMilliseconds > 3000) Log.Write($"Модулі завантажувалися {time.Elapsed.TotalSeconds:F1} с");
+        _app.Dispatcher.BeginInvoke(() => _home.StoresReady());
     }
 
     private static readonly BatteryAlert LowBattery = new();

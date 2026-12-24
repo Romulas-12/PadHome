@@ -255,10 +255,13 @@ internal sealed class Home
 
     // ---------- ігри ----------
 
+    /// <summary>Модулі магазинів завантажилися: тепер є чиї ігри читати.</summary>
+    public void StoresReady() { BuildMenu(); _settings.Rebuild(); Load(); Animate(); }
+
     /// <summary>Читає бібліотеки у фоні: на це йде читання файлів і картинок.</summary>
     private void Load()
     {
-        if (_loading) return;
+        if (_loading || !Stores.Ready) return;
         _loading = true;
         var thread = new Thread(() =>
         {
@@ -282,7 +285,7 @@ internal sealed class Home
     private void Ready(List<Game>? games)
     {
         _loading = false;
-        if (games is null) return;
+        if (games is null || !Stores.Ready) return;
         _games = games;
         // Встановлена гра важливіша за ту саму з акаунта.
         var known = games.Select(g => g.Id).ToHashSet();
@@ -746,7 +749,7 @@ internal sealed class Home
             Ask(quiet.Game, quiet.Remove);
         }
         // Коли спереду гра, не читаємо нічого.
-        if (_reading || (!InFront && _ask is null && !_sleep.On)) return;
+        if (_reading || !Stores.Ready || (!InFront && _ask is null && !_sleep.On)) return;
         if (now - _read < TimeSpan.FromSeconds(_ask is not null || _quiet is not null ? 0.4 : !InFront ? 5 : _installing.Count > 0 || now < _lively ? 1 : 15)) return;
         (_reading, _read) = (true, now);
         int epoch = _epoch;

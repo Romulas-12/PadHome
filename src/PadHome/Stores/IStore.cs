@@ -42,7 +42,16 @@ internal sealed record ClientWindow(string Folder, string? Exe, Func<string?, bo
 
 internal static class Stores
 {
-    public static readonly IStore[] All = Modules.Load();
+    private static volatile IStore[]? _all;
+    /// <summary>Порожньо, доки модулі не завантажились.</summary>
+    public static IStore[] All => _all ?? [];
+    public static bool Ready => _all is not null;
+
+    /// <summary>
+    /// Кличе Program на старті, не з потоку інтерфейсу. Незнайому бібліотеку Windows перевіряє, перш ніж завантажити, інколи понад десять секунд:
+    /// екран цього не чекає.
+    /// </summary>
+    public static void Load() { try { _all = Modules.Load(); } finally { _all ??= []; } }
 
     /// <summary>Підключені модулі, чий магазин встановлено.</summary>
     public static IEnumerable<IStore> Active => All.Where(s => IsOn(s) && s.Client is not null);

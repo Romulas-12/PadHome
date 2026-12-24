@@ -31,7 +31,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
     private string Source => _focus == "info" ? _from : _focus;
     private string First => Stops.FirstOrDefault(s => s != "info") ?? "library";
     /// <summary>Плашка «+» стоїть останньою в бібліотеці. Поки вибрано її, на екрані лишається попередня гра.</summary>
-    private bool OnPlus => _focus == "library" && _at["library"] == _games.Count;
+    private bool OnPlus => _loaded && _focus == "library" && _at["library"] == _games.Count;
     private int Size(string kind) => kind == "library" ? _games.Count + 1 : Items(kind).Count;
     private Game? _seen;
     private Game? Chosen => Items(Source).ElementAtOrDefault(_at[Source]) is { } game ? _seen = game : _seen;

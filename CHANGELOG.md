@@ -2,6 +2,16 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.5
+
+### Українською
+- PadHome показує екран одразу, а магазини й ігри довантажує за мить. Раніше перший запуск після оновлення міг мовчати до 20 секунд
+- Під час оновлення Windows перевіряє нові файли ще до перезапуску
+
+### English
+- PadHome shows its screen at once and loads the stores and games a moment later. The first start after an update used to stay silent for up to 20 seconds
+- During an update Windows checks the new files before the restart
+
 ## 0.4.4
 
 ### Українською

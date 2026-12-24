@@ -78,6 +78,7 @@ internal static class Updates
             Status = Lang.T("Встановлюю, PadHome зараз перезапуститься…", "Installing, PadHome will restart now…");
             Changed?.Invoke();
             var folder = UpdateFiles.Unpack(archive, Root, release);
+            Modules.Introduce(Directory.EnumerateFiles(folder, "PadHome*.dll", SearchOption.AllDirectories));
             File.Delete(archive);   // далі нас закриють, і finally вже не спрацює
             Log.Write($"Оновлення: {Current} → {release.Version}");
             RestartLater();
@@ -98,6 +99,7 @@ internal static class Updates
         if (response.Content.Headers.ContentLength > release.Size) throw new InvalidDataException("файл більший, ніж має бути");
         var path = release.Place(await response.Content.ReadAsByteArrayAsync(), Modules.Root);
         if (Modules.VersionOf(path) != release.Version) { File.Delete(path); throw new InvalidDataException("у файлі інша версія модуля"); }
+        Modules.Introduce([path]);
         Log.Write($"Модуль {release.Id}: встановлено {release.Version}");
         Status = Lang.T("PadHome зараз перезапуститься…", "PadHome will restart now…");
         Changed?.Invoke();

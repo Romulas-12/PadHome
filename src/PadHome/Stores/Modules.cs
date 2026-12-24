@@ -61,6 +61,21 @@ internal static class Modules
         return [.. stores.OrderBy(s => s.Order).Select(s => s.Store)];
     }
 
+    /// <summary>
+    /// Windows перевіряє незнайому бібліотеку, коли її завантажують уперше, і це може тривати секунди. Завантажуємо нові файли заздалегідь,
+    /// в окремому контексті: код із них не виконується, а після перезапуску вони вже знайомі. Викликати лише для файлів з перевіреною контрольною сумою.
+    /// </summary>
+    public static void Introduce(IEnumerable<string> libraries)
+    {
+        var context = new AssemblyLoadContext("introduce", isCollectible: true);
+        foreach (var path in libraries)
+        {
+            try { context.LoadFromAssemblyPath(path); }
+            catch (Exception ex) when (ex is BadImageFormatException or IOException or UnauthorizedAccessException) { }   // не бібліотека .NET: завантажиться, коли знадобиться
+        }
+        context.Unload();
+    }
+
     /// <param name="check">Перевірити посилання: якщо модулю бракує чогось у цій PadHome, краще дізнатися одразу.</param>
     private static (int, IStore) Start(ModuleFile file, bool check)
     {
