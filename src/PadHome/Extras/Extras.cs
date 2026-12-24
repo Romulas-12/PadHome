@@ -15,6 +15,8 @@ internal static class Extras
 {
     private static volatile IExtra[] _all = [];
     public static IReadOnlyList<IExtra> All => _all;
+    /// <summary>Для кожного знайденого, ще до запуску.</summary>
+    public static event Action<IExtra>? Found;
     public static bool IsOn(IExtra e) => Settings.Current.ExtrasOn.Contains(e.Id);
     /// <summary>Увімкнені, чию програму встановлено.</summary>
     public static IEnumerable<IExtra> Active => _all.Where(e => IsOn(e) && e.Client is not null);
@@ -37,6 +39,7 @@ internal static class Extras
                 catch (Exception ex) { Log.Write($"{Path.GetFileName(path)} не підходить: {(ex.InnerException ?? ex).Message}"); }
             }
         _all = [.. found];
+        foreach (var e in found) Found?.Invoke(e);
         foreach (var e in Active) Run(e, e.Start);
     }
 

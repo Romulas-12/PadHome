@@ -17,6 +17,11 @@ internal interface IExtra
     void Stop();
     /// <summary>Не обов'язково з потоку інтерфейсу.</summary>
     event Action? Changed;
+    /// <summary>Про це варто сказати навіть поверх гри. З будь-якого потоку.</summary>
+    event Action<ExtraNews>? News;
+    /// <summary>Натиснули кнопку мікрофона на DualSense. З потоку геймпада.</summary>
+    /// <param name="muted">Стан мікрофона самого геймпада, якщо він його перемкнув; null: просто натиснули.</param>
+    void MicButton(bool? muted);
     /// <summary>Позначка біля значка; null, якщо сказати нема чого.</summary>
     ExtraBadge? Badge { get; }
     ExtraView View { get; }
@@ -24,6 +29,9 @@ internal interface IExtra
     void Watched(bool open);
     IEnumerable<ExtraOption> Options { get; }
 }
+
+/// <param name="Quick">Відповідь на дію користувача: одразу й ненадовго, не чекаючи черги.</param>
+internal sealed record ExtraNews(string Glyph, string Text, bool Quick = false);
 
 /// <param name="Alarm">Червоним: на це варто зважити.</param>
 internal sealed record ExtraBadge(string Glyph, string Text, bool Alarm);
@@ -41,6 +49,16 @@ internal sealed record ExtraView(string Title, string? Initials, IReadOnlyList<E
     public string TurnName { get; init; } = "";
     public (string Name, Action Run)? Quick { get; init; }
     public string? Start { get; init; }
+    /// <summary>Інша назва означає інший екран: вибір і прокрутка починаються спочатку.</summary>
+    public string Key { get; init; } = "";
+    /// <summary>Текст для читання: ↑ ↓ гортають, а спершу видно кінець.</summary>
+    public bool Reading { get; init; }
+    /// <summary>Кнопка △.</summary>
+    public (string Name, Action Run)? Other { get; init; }
+    /// <summary>Заголовок веде на рівень вище: перед ним стрілка ←, і його можна вибрати.</summary>
+    public (string Verb, Action Run)? Up { get; init; }
+    /// <summary>Куди веде ○; null: закриває вікно.</summary>
+    public Action? Back { get; init; }
 }
 
 /// <param name="Id">За ним вибір лишається на місці, коли список міняється сам.</param>
@@ -53,6 +71,23 @@ internal sealed record ExtraLine(string Id, string Text)
     /// <summary>Людина: кружок із літерою й відступ.</summary>
     public bool Person { get; init; }
     public bool Talking { get; init; }
+    /// <summary>Повідомлення: Text це автор, Note час, а тут сам текст на кілька рядків.</summary>
+    public string? Body { get; init; }
+    /// <summary>За чим вибирати колір кружка; інакше за Id.</summary>
+    public string? Tint { get; init; }
+    /// <summary>Літери у квадраті замість значка.</summary>
+    public string? Initials { get; init; }
+    /// <summary>Кружок із літерою, як у людини, але без відступу.</summary>
+    public bool Face { get; init; }
+    /// <summary>Веде далі: стрілка праворуч.</summary>
+    public bool Into { get; init; }
+    /// <summary>Скільки людей у голосі; зелений значок.</summary>
+    public int Voices { get; init; }
+    /// <summary>Коротка зелена позначка.</summary>
+    public string? Near { get; init; }
+    public int Unread { get; init; }
+    /// <summary>Перед рядком риска.</summary>
+    public bool Rule { get; init; }
     /// <summary>Червоний значок праворуч.</summary>
     public string? Mark { get; init; }
     /// <summary>Повзунок 0–200, видно на вибраному рядку.</summary>

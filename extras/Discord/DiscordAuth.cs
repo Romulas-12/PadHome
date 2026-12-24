@@ -7,8 +7,10 @@ using System.Text.Json.Nodes;
 
 namespace PadHome;
 
-public sealed record DiscordToken(string Access, string Refresh, DateTime Until)
+/// <param name="Rights">Які дозволи дано: 2 разом зі сповіщеннями й чатами.</param>
+public sealed record DiscordToken(string Access, string Refresh, DateTime Until, int Rights = 0)
 {
+    public const int AllRights = 2;
     public bool Old => DateTime.UtcNow > Until - TimeSpan.FromDays(2);
 }
 
@@ -18,7 +20,7 @@ public static class DiscordAuth
     /// <summary>Публічний номер застосунку в Discord Developer Portal. Без схвалення Discord ним можуть користуватися лише власник і запрошені тестувальники.</summary>
     public const string Application = "1585654230830678189";
     private const string Redirect = "https://127.0.0.1", TokenAddress = "https://discord.com/api/oauth2/token";
-    private static readonly string[] Scopes = ["identify", "rpc", "rpc.voice.read", "rpc.voice.write"];
+    private static readonly string[] Scopes = ["identify", "rpc", "rpc.voice.read", "rpc.voice.write", "rpc.notifications.read", "messages.read"];
     private static readonly byte[] Salt = Encoding.ASCII.GetBytes("PadHome.Discord");
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(20) };
 
@@ -45,7 +47,7 @@ public static class DiscordAuth
         JsonNode? json = null;
         try { json = JsonNode.Parse(await answer.Content.ReadAsStringAsync()); } catch (JsonException) { }
         if (!answer.IsSuccessStatusCode || Json.Text(json?["access_token"]) is not { } access) throw new InvalidDataException($"Discord відмовив: {(int)answer.StatusCode} {Json.Text(json?["error"])}");
-        return new(access, Json.Text(json!["refresh_token"]) ?? "", DateTime.UtcNow.AddSeconds(Json.Number(json["expires_in"]) ?? 3600));
+        return new(access, Json.Text(json!["refresh_token"]) ?? "", DateTime.UtcNow.AddSeconds(Json.Number(json["expires_in"]) ?? 3600), DiscordToken.AllRights);
     }
 
     private static string Url(byte[] data) => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');

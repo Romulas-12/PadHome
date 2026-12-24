@@ -15,6 +15,14 @@ internal sealed class Toast
 
     public Toast() => _timer.Tick += (_, _) => { Hide(); Next(); };
 
+    /// <summary>Одразу замість поточного й ненадовго.</summary>
+    public void ShowNow(string glyph, string text)
+    {
+        Hide();
+        Open(glyph, text);
+        _timer.Interval = TimeSpan.FromSeconds(2);
+    }
+
     /// <summary>Кілька повідомлень показуються по черзі.</summary>
     public void Show(string glyph, string text)
     {
@@ -24,8 +32,12 @@ internal sealed class Toast
 
     private void Next()
     {
-        if (!_waiting.TryDequeue(out var next)) return;
-        var (glyph, text) = next;
+        if (_waiting.TryDequeue(out var next)) Open(next.Glyph, next.Text);
+    }
+
+    private void Open(string glyph, string text)
+    {
+        _timer.Interval = TimeSpan.FromSeconds(8);
         var line = Layout(text, 19, Fore, Font, 900, 1);
         double width = line.Width + 96, height = 60;
         _window = new Window

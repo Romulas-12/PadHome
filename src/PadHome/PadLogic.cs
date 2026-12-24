@@ -56,6 +56,34 @@ public static class DualSenseReport
 }
 
 /// <summary>
+/// Кнопка мікрофона. Під'єднаний кабелем геймпад ще й сам вимикає свій мікрофон, але повідомляє про це трохи згодом: тоді важить його стан,
+/// інакше він і програма розійшлися б. У скороченому звіті Bluetooth цієї кнопки не шукаємо.
+/// </summary>
+public sealed class MicButton
+{
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(200);
+    private bool _down, _before;
+    private TimeSpan? _due;
+
+    /// <param name="muted">Новий стан мікрофона геймпада; null, якщо він не змінився.</param>
+    /// <returns>true раз на кожне натискання.</returns>
+    public bool Update(ReadOnlySpan<byte> r, bool bluetooth, TimeSpan time, out bool? muted)
+    {
+        muted = null;
+        int button = r.Length > 0 ? r[0] switch { 0x31 => 11, 0x01 when !bluetooth => 10, _ => -1 } : -1, state = button + 44;
+        if (button < 0 || r.Length <= state) return false;
+        bool down = (r[button] & 0x04) != 0, now = (r[state] & 0x04) != 0;
+        if (down && !_down && _due is null) (_due, _before) = (time + Settle, _was);
+        (_down, _was) = (down, now);
+        if (_due is not { } due || time < due) return false;
+        _due = null;
+        if (now != _before) muted = now;
+        return true;
+    }
+    private bool _was;
+}
+
+/// <summary>
 /// Перекладає кнопки DualSense на клавіші геймпада Windows (VK_GAMEPAD_*), які розуміють системний перемикач і застосунок Xbox.
 /// Натиснуту клавішу завжди відпускає, навіть якщо вікно тим часом змінилося. Напрямки повторює, поки їх тримають.
 /// </summary>

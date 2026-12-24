@@ -96,6 +96,10 @@ public static class DiscordChannels
     public static List<DiscordGuild> Guilds(JsonNode? data) => data.At("guilds") is not JsonArray all ? [] :
         [.. all.Where(g => Json.Text(g.At("id")) is not null).Select(g => new DiscordGuild(Json.Text(g.At("id"))!, Json.Text(g.At("name")) ?? ""))];
 
+    /// <summary>Текстові канали й оголошення.</summary>
+    public static List<DiscordChannel> Text(JsonNode? data) => data.At("channels") is not JsonArray all ? [] :
+        [.. all.Where(c => Json.Number(c.At("type")) is 0 or 5 && Json.Text(c.At("id")) is not null).Select(c => new DiscordChannel(Json.Text(c.At("id"))!, Json.Text(c.At("name")) ?? "", null))];
+
     /// <returns>null, якщо у відповіді GET_CHANNEL людей не вказано.</returns>
     public static int? People(JsonNode? channel) => (channel.At("voice_states") as JsonArray)?.Count;
 }

@@ -26,7 +26,7 @@ internal static class Log
 }
 
 /// <summary>Читає перший доступний DualSense і сам перепідключається після сну чи вимкнення геймпада.</summary>
-internal sealed class PadReader(TimeSpan longPress, Action<PadEvent> onEvent, Action<PadButtons, PadSticks, TimeSpan> onState)
+internal sealed class PadReader(TimeSpan longPress, Action<PadEvent> onEvent, Action<PadButtons, PadSticks, TimeSpan> onState, Action<bool?> onMic)
 {
     public async Task RunAsync(CancellationToken stop)
     {
@@ -46,6 +46,7 @@ internal sealed class PadReader(TimeSpan longPress, Action<PadEvent> onEvent, Ac
                     interpreter.Reset();
                     Input.Connected(true);
                     TimeSpan? psDown = null;
+                    var mic = new MicButton();
                     try
                     {
                         while (true)
@@ -59,6 +60,7 @@ internal sealed class PadReader(TimeSpan longPress, Action<PadEvent> onEvent, Ac
                             // Скорочений звіт заряду не має; тоді лишається останнє відоме.
                             if (DualSenseBattery.Parse(buffer.AsSpan(0, n), bluetooth) is { } battery) Batteries.SetPad(battery);
                             onState(buttons, PadSticks.Parse(buffer), clock.Elapsed);
+                            if (mic.Update(buffer.AsSpan(0, n), bluetooth, clock.Elapsed, out var muted)) onMic(muted);
                             foreach (var e in interpreter.Update(buttons, clock.Elapsed)) onEvent(e);
                         }
                     }
