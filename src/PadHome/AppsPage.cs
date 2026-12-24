@@ -122,7 +122,7 @@ internal sealed class AppsPage : Page
 
     public override bool Step(double dt)
     {
-        bool moving = Ease.To(ref _scroll, TargetScroll(), dt, 14, 0.4);
+        bool moving = Slide(ref _scroll, TargetScroll(), dt);
         if (_grid.Count > 0) { _enter += dt; moving |= _enter < 0.9; }
         return moving | _outline.Step(_grid.Count > 0 ? Box(_tile) : default, Focused && _grid.Count > 0, dt);
     }

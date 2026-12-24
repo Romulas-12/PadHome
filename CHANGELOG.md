@@ -2,6 +2,24 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.3.0
+
+### Українською
+- Плашка «+» у бібліотеці відкриває всі ваші ігри, з пошуком за назвою; невстановлену можна встановити
+- За бажанням можна увійти в Steam і Battle.net: у списку будуть куплені ігри, а для Steam ще сімейні й безкоштовні
+- Встановлення гри з PadHome: підтверджуєте у вікні магазину, далі PadHome повертається сам і показує, скільки завантажено
+- Кошик біля гри видаляє її через магазин
+- Списки гортаються плавно
+- Чіткіший текст на екранах з великим масштабом
+
+### English
+- The plus tile in the library opens all your games, with search by name; the missing ones can be installed
+- You can sign in to Steam and Battle.net if you like: the list then has the games you own, and family and free games for Steam
+- Installing a game from PadHome: you confirm in the store's window, then PadHome comes back by itself and shows the progress
+- The bin next to a game uninstalls it through the store
+- Lists scroll smoothly
+- Sharper text on displays with a large scale
+
 ## 0.2.2
 
 ### Українською

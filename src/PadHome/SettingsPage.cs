@@ -44,7 +44,7 @@ internal sealed class SettingsPage : Page
     }
 
     /// <summary>Вміст розділу змінився сам, не від натискання.</summary>
-    private void Reread(string part)
+    public void Reread(string part)
     {
         if (Now.Id != part) return;
         // Перелік пристроїв росте на очах: вибраний рядок лишається вибраним.
@@ -123,12 +123,32 @@ internal sealed class SettingsPage : Page
     {
         if (i >= Connected.Length) { Open(new(T("Підключити магазин", "Connect a store"), () => T("Модулі, які є в PadHome", "Modules that PadHome has"), FreeStores)); return; }
         var store = Connected[i];
-        Open(new(store.Name, () => $"{T("Ігор у бібліотеці", "Games in the library")}: {_games(store)}", () =>
+        Open(new(store.Name, () => StoreNote(store), () =>
         [
             new(T("Магазин", "Store"), Press: store.Open, Button: () => T("Відкрити", "Open")),
+            .. store is IAccountStore account ? AccountRows(account) : [],
             Sure("store" + store.Id, T("Видалити модуль", "Remove the module"), T("Ігри зникнуть з PadHome, але лишаться на ПК; модуль можна підключити знову", "The games leave PadHome but stay on the PC; you can connect the module again"),
                 () => { Back(); Save(s => { if (!s.StoresOff.Contains(store.Id)) s.StoresOff.Add(store.Id); }); })
         ]));
+    }
+
+    private string StoreNote(IStore store) => Accounts.Of(store) is { SignedIn: true, Games.Count: > 0 } a
+        ? $"{T("Ігор на акаунті", "Games on the account")}: {a.Games.Count}, {T("встановлено", "installed")}: {_games(store)}" : $"{T("Ігор у бібліотеці", "Games in the library")}: {_games(store)}";
+
+    private IEnumerable<Row> AccountRows(IAccountStore store)
+    {
+        var state = Accounts.Of(store);
+        string name = T("Акаунт", "Account"), date = state.UpdatedAt is { } at ? at.ToString(at.Date == DateTime.Today ? "HH:mm" : "d MMMM, HH:mm", Lang.Culture) : "";
+        if (!state.SignedIn)
+        {
+            yield return new(name, state.Error.Length > 0 ? state.Error : T("Увійдіть, щоб бачити всі свої ігри, а не лише встановлені", "Sign in to see all your games, not only the installed ones"), Press: () => Accounts.SignIn(store), Button: () => T("Увійти", "Sign in"));
+            yield break;
+        }
+        if (state.Expired) yield return new(name, $"{store.Name} {T("завершив вхід", "has ended the session")}", Press: () => Accounts.SignIn(store), Button: () => T("Увійти ще раз", "Sign in again"));
+        yield return new(state.Expired ? T("Забути акаунт", "Forget the account") : name, state.Expired ? T("Стерти список ігор із цього ПК", "Erase the list of games from this PC") : T("Ви ввійшли", "You are signed in"), Press: () => Accounts.SignOut(store), Button: () => T("Вийти", "Sign out"));
+        foreach (var option in store.Options) yield return new(option.Name, option.Note, Press: () => Accounts.Toggle(store, option), On: () => Accounts.IsOn(store, option));
+        yield return new(T("Список ігор", "List of games"), state.Busy ? T("Читаю…", "Reading…") : state.Error.Length > 0 ? state.Error : date.Length > 0 ? $"{T("Оновлено", "Updated")} {date}" : "",
+            Press: state.Busy ? null : () => Accounts.Refresh(store), Button: state.Busy ? null : () => T("Оновити", "Refresh"));
     }
 
     private void OpenTheme(ThemeSpec theme)
@@ -342,7 +362,7 @@ internal sealed class SettingsPage : Page
 
     private readonly Glide _outline = new();
 
-    public override bool Step(double dt) => Ease.To(ref _scroll, TargetScroll(), dt, 14, 0.4) | _outline.Step(_inside && Count > 0 ? Box(_index) : PartBox(_part), Focused, dt);
+    public override bool Step(double dt) => Slide(ref _scroll, TargetScroll(), dt) | _outline.Step(_inside && Count > 0 ? Box(_index) : PartBox(_part), Focused, dt);
 
     public override void Draw(DrawingContext dc)
     {

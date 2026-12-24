@@ -104,6 +104,11 @@ internal static class Native
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLong(IntPtr window, int index, IntPtr value);
     /// <summary>Вікно не отримує ні миші, ні фокуса.</summary>
     public static void PassThrough(IntPtr window) => SetWindowLong(window, -20, new IntPtr(GetWindowLong(window, -20).ToInt64() | 0x20 | 0x80 | 0x08000000));
+    /// <summary>Чи займає вікно весь головний екран.</summary>
+    public static bool FillsScreen(IntPtr window) => ClientSize(window) is var (w, h) && w >= GetSystemMetrics(0) && h >= GetSystemMetrics(1);
+    /// <summary>Частка ширини екрана, яку займає вікно.</summary>
+    public static double WidthOnScreen(IntPtr window) => ClientSize(window).Width / Math.Max(GetSystemMetrics(0), 1);
+    public static bool IsShown(IntPtr window) => IsWindow(window) && IsWindowVisible(window) && !IsIconic(window);
     public static void Maximize(IntPtr window) => ShowWindow(window, 3);
 
     [StructLayout(LayoutKind.Sequential)] private struct Position { public int X, Y; }
@@ -132,6 +137,14 @@ internal static class Native
     {
         try { ((ITipInvocation)new TipInvocation()).Toggle(GetDesktopWindow()); }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { Log.Write($"Екранна клавіатура: {ex.Message}"); }
+    }
+    /// <summary>Екранна клавіатура для нашого власного вікна.</summary>
+    /// <remarks>У Windows 11 Toggle її відкриває, але не ховає, а InputPane ховає, але без звичайного поля вводу не відкриває.</remarks>
+    public static void TouchKeyboard(IntPtr window, bool show)
+    {
+        if (show) { ToggleTouchKeyboard(); return; }
+        try { if (!Windows.UI.ViewManagement.InputPaneInterop.GetForWindow(window).TryHide()) Log.Write("Екранна клавіатура не сховалася"); }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException) { Log.Write($"Екранна клавіатура: {ex.Message}"); }
     }
     public static bool TapEscape() => Press((0x1B, false), (0x1B, true));
 

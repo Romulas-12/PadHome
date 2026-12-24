@@ -2,7 +2,7 @@ namespace PadHome;
 
 /// <summary>
 /// Магазин ігор. Щоб додати новий, досить написати такий клас і вписати його в Stores.All.
-/// Модуль лише читає файли магазину й просить його щось відкрити; вхід, покупки та встановлення лишаються в самому магазині.
+/// Модуль лише читає файли магазину й просить його щось відкрити; вхід, покупки, підтвердження встановлення й видалення лишаються в самому магазині.
 /// </summary>
 internal interface IStore
 {
@@ -15,9 +15,19 @@ internal interface IStore
     string? Client { get; }
     /// <summary>Встановлені ігри, готові до запуску. Викликається у фоновому потоці STA.</summary>
     List<Game> Games();
+    /// <summary>Що встановлено й що встановлюється просто зараз. Викликається часто, у фоновому потоці.</summary>
+    StoreState Watch();
     void Open();
+    /// <summary>Чи належить магазину вікно програми з таким шляхом.</summary>
+    bool Owns(string? path);
+    /// <summary>Чи це вікно магазину, у якому користувач підтверджує встановлення або видалення.</summary>
+    bool Asks(IntPtr window, string title);
+    /// <summary>Питання щоразу з'являється в новому вікні, а не у звичайному вікні магазину.</summary>
+    bool AsksApart { get; }
     /// <summary>Чи це вікно магазину, яке не розуміє геймпада: у ньому стик рухає курсор.</summary>
     bool NeedsCursor(string? path);
+    /// <summary>Те саме, коли відповідь залежить від самого вікна.</summary>
+    bool NeedsCursor(IntPtr window, string? path) => NeedsCursor(path);
 }
 
 /// <summary>
@@ -37,7 +47,7 @@ internal static class Stores
     /// <summary>Підключені модулі, чий магазин встановлено.</summary>
     public static IEnumerable<IStore> Active => All.Where(s => IsOn(s) && s.Client is not null);
     public static bool IsOn(IStore store) => !Settings.Current.StoresOff.Contains(store.Id);
-    public static bool NeedsCursor(string? path) => path is not null && All.Any(s => s.NeedsCursor(path));
+    public static bool NeedsCursor(IntPtr window, string? path) => path is not null && All.Any(s => s.NeedsCursor(window, path));
 
     public static bool SameFile(string? path, string name) => string.Equals(System.IO.Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase);
 

@@ -8,6 +8,8 @@ namespace PadHome;
 
 internal sealed record Game(string Id, string Name, string Store, Action Launch)
 {
+    /// <summary>Назва іншою мовою, за якою гру теж можна знайти.</summary>
+    public string Alias { get; init; } = "";
     public DateTime? LastPlayed { get; set; }
     public TimeSpan Total { get; init; }
     public ImageSource? Cover { get; set; }   // вертикальна
@@ -17,10 +19,26 @@ internal sealed record Game(string Id, string Name, string Store, Action Launch)
     /// <summary>Та сама картина, але розмита: тло всіх екранів, крім головної.</summary>
     public ImageSource? Soft { get; set; }
     public bool Favorite { get; set; }
+    /// <summary>Ні: гра є на акаунті, а Launch відкриває її встановлення.</summary>
+    public bool Installed { get; init; } = true;
+    /// <summary>Звідки взяти обкладинку, коли вона знадобиться: файл на цьому ПК, далі адреси.</summary>
+    public Func<string?>? FindCover { get; init; }
+    /// <summary>Після # може стояти SHA-256 файлу; для адреси без https вона обов'язкова.</summary>
+    public string[] CoverAddresses { get; init; } = [];
     public ImageSource? Logo { get; set; }
     public ImageSource? Icon { get; init; }    // коли обкладинки нема
     /// <summary>Відкриває сторінку гри в її магазині; null, якщо модуль цього не вміє.</summary>
     public Action? Page { get; init; }
+    /// <summary>Просить магазин видалити гру; null, якщо модуль цього не вміє.</summary>
+    public Action? Remove { get; init; }
+    /// <summary>Магазин сам перепитує перед видаленням. Якщо не певні, перепитує PadHome.</summary>
+    public bool RemoveAsks { get; init; }
+    /// <summary>Байтів на диску; нуль, якщо невідомо.</summary>
+    public long Size { get; init; }
+    /// <summary>Не null, поки магазин встановлює гру.</summary>
+    public InstallState? State { get; set; }
+    /// <summary>Магазин чекає, що користувач підтвердить встановлення чи видалення.</summary>
+    public bool Waiting { get; set; }
     /// <summary>Вікно магазину, яке з'являється під час запуску й яке варто сховати.</summary>
     public ClientWindow? Client { get; init; }
 }
@@ -109,23 +127,27 @@ internal static class Games
         {
             var written = File.GetLastWriteTimeUtc(path);
             if (Images.TryGetValue(path, out var known) && known.Written == written) return known.Image;
-            ImageSource? image = null;
-            try
-            {
-                var b = new BitmapImage();
-                b.BeginInit();
-                b.CacheOption = BitmapCacheOption.OnLoad;
-                b.CreateOptions = BitmapCreateOptions.IgnoreImageCache;   // користувач міг замінити файл
-                b.DecodePixelWidth = width;
-                b.UriSource = new Uri(path);
-                b.EndInit();
-                b.Freeze();
-                image = b;
-            }
-            catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or UnauthorizedAccessException) { Log.Write($"Картинка {Path.GetFileName(path)}: {ex.Message}"); }
+            var image = Decode(path, width);
             Images[path] = (written, image);
             return image;
         }
+    }
+
+    public static ImageSource? Decode(string path, int width)
+    {
+        try
+        {
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.CreateOptions = BitmapCreateOptions.IgnoreImageCache;   // користувач міг замінити файл
+            b.DecodePixelWidth = width;
+            b.UriSource = new Uri(path);
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or UnauthorizedAccessException) { Log.Write($"Картинка {Path.GetFileName(path)}: {ex.Message}"); return null; }
     }
 
     public static void Open(string address) { using (Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })) { } }

@@ -70,6 +70,9 @@ internal static class Program
             check.Tick += (_, _) => { check.Interval = TimeSpan.FromHours(12); Updates.Check(); };
             check.Start();
         }
+        var accounts = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        accounts.Tick += (_, _) => { accounts.Interval = TimeSpan.FromHours(1); Accounts.RefreshOld(); };
+        accounts.Start();
         RegisterHotKeys();
         // Windows віддає фокус щойно запущеній програмі, навіть коли її вікна сховані.
         _app.Dispatcher.BeginInvoke(() => { if (!_home.InFront && Native.OwnsForeground()) Native.BringToFront(front); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -107,8 +110,9 @@ internal static class Program
     /// <summary>Магазини без підтримки геймпада й програми, які вибрав користувач.</summary>
     private static bool NeedsCursor(IntPtr window)
     {
+        if (window == SignInWindow.Handle && window != IntPtr.Zero) return true;
         var path = Native.WindowPath(window);
-        return Stores.NeedsCursor(path) || Extensions.HasCursor(path, Apps.WindowAppId(window));
+        return Stores.NeedsCursor(window, path) || Extensions.HasCursor(path, Apps.WindowAppId(window));
     }
 
     private static readonly StickCursor Cursor = new(SystemParameters.PrimaryScreenHeight * 1.4);
@@ -132,9 +136,10 @@ internal static class Program
     {
         var window = Native.GetForegroundWindow();
         if (window != _front.Window) _front = (window, NeedsCursor(window));
-        bool mouse = _front.Mouse && !_home.Covering;
+        bool typing = AllGamesPage.Typing && window == _home.Handle;   // набирають на екранній клавіатурі
+        bool mouse = (_front.Mouse || typing) && !_home.Covering;
         if (mouse != _mouse) { _mouse = mouse; // Підказку досить побачити раз для кожної програми.
-            bool explain = mouse && Input.Pad && Explained.Add(Native.WindowPath(window) ?? "");
+            bool explain = mouse && !typing && window != SignInWindow.Handle && Input.Pad && Explained.Add(Native.WindowPath(window) ?? "");
             _app.Dispatcher.BeginInvoke(() => { if (explain) _mouseHint.Show(); else _mouseHint.Hide(); }); }
         var step = Cursor.Update(buttons, sticks, time, mouse);
         if (step.X != 0 || step.Y != 0) Native.MoveCursor(step.X, step.Y);
@@ -167,7 +172,7 @@ internal static class Program
             case PadEvent.PsShort: Toggle(); break;
             case PadEvent.PsDouble: SwitchToPrevious(); break;
             case PadEvent.PsLong: if (Native.SystemSwitcherInFront()) Native.TapEscape(); GoHome(); break;
-            default: if (_home.InFront) _home.Do(e); return;
+            default: if (_home.InFront && !AllGamesPage.Typing) _home.Do(e); return;
         }
         Log.Write($"Кнопка: {e}{(Native.XboxModeActive == true ? $", режим Xbox, спереду {Native.ForegroundProcess()}" : "")}");
     }

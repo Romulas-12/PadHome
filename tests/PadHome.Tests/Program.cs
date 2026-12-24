@@ -89,6 +89,44 @@ var products = BattleNetDb.Parse(db);
 Check("battle.net products", products.Count == 2 && products[0].Uid == "wow" && products[0].Path.Length == 203 && products[0].Subfolder == "_sub_" && products[0].Ready && !products[1].Ready);
 Check("battle.net damaged file", BattleNetDb.Parse(db[..^9]).Count == 1 && BattleNetDb.Parse([0xFF, 0xFF]).Count == 0 && BattleNetDb.Parse([]).Count == 0);
 
+static byte[] Real(int field, double value) => [(byte)(field << 3 | 1), .. BitConverter.GetBytes(value)];
+byte[] loading = Bytes(1, [.. Str(1, "s1"), .. Str(2, "s1"), .. Bytes(3, Str(1, "C:/s1")), .. Bytes(4, [.. Bytes(1, [0x08, 0, 0x10, 0]), .. Bytes(4, [.. Real(2, 0.25), 0x20, 100, 0x28, 75])])]);
+Check("battle.net progress", BattleNetDb.Parse(loading) is [{ Ready: false, Part: 0.25, ToDownload: 100, Remaining: 75 }] && products[0] is { Part: 0, ToDownload: 0 });
+Check("steam manifest progress", SteamApp.Parse("\"AppState\" { \"appid\" \"42\" \"name\" \"A\" \"StateFlags\" \"1026\" \"SizeOnDisk\" \"7\" \"BytesToDownload\" \"9\" \"BytesDownloaded\" \"3\" }") is { Ready: false, Size: 7, ToDownload: 9, Downloaded: 3, Leaving: false }
+    && SteamApp.Parse(Acf("42", "2052")) is { Leaving: true });
+
+// Справжні записи Steam, номер гри змінено.
+string steamLog = """
+    [2026-12-24 10:22:57] AppID 42 state changed : Update Required,
+    [2026-12-24 10:22:57] AppID 42 state changed : Update Required,Update Queued,
+    [2026-12-24 10:22:58] AppID 42 state changed : Update Required,Update Queued,Update Running,
+    [2026-12-24 10:22:58] AppID 42 App update changed : Running Update,
+    [2026-12-24 10:23:05] AppID 42 App update changed : Running Update,Preallocating,
+    [2026-12-24 10:23:10] AppID 42 update started : download 0/21981612320, store 0/0, reuse 0/0, delta 0/0, stage 0/26698424380 
+    [2026-12-24 10:23:10] AppID 42 state changed : Update Required,Update Queued,Update Running,Update Started,
+    [2026-12-24 10:23:10] AppID 42 App update changed : Running Update,Downloading,Staging,
+    [2026-12-24 10:23:11] Increasing target number of download connections to 9 (rate was 0.000, now 365.460)
+    [2026-12-24 10:23:24] Increasing target number of download connections to 10 (rate was 365.460, now 679.131)
+    [2026-12-24 10:23:36] Increasing target number of download connections to 11 (rate was 679.131, now 816.189)
+    [2026-12-24 10:24:12] Current download rate: 867.217 Mbps
+    [2026-12-24 10:25:13] Current download rate: 876.075 Mbps
+    [2026-12-24 10:26:14] Current download rate: 879.688 Mbps
+    [2026-12-24 10:26:53] AppID 42 App update changed : Running Update,
+    [2026-12-24 10:26:53] AppID 42 App update changed : Running Update,Committing,
+    """;
+string Until(string time) => string.Join('\n', steamLog.Split('\n').Where(l => string.CompareOrdinal(l.Trim()[12..20], time) <= 0).Select(l => l.Trim()));
+InstallState Steam(string log, string time) => SteamDownloads.Read(log, "42", DateTime.Parse("2026-12-24 " + time))!.Value.State;
+Check("steam log: queued, then downloading", Steam(Until("10:22:57"), "10:22:59") is { Phase: InstallPhase.Queued, Total: 0 } && Steam(Until("10:24:12"), "10:24:12") is { Phase: InstallPhase.Downloading, Total: 21981612320, Part: > 0.2 and < 0.35 });
+Check("steam log: grows between records", Steam(Until("10:24:12"), "10:24:42").Done > Steam(Until("10:24:12"), "10:24:12").Done + 3_000_000_000);
+Check("steam log: never done before the store says so", Steam(Until("10:26:14"), "10:59:00").Part == 0.99 && Steam(steamLog.Replace("    ", ""), "10:26:55") is { Phase: InstallPhase.Finishing, Part: 1 });
+Check("steam log: paused does not grow", Steam(Until("10:24:12") + "\n[2026-12-24 10:24:20] AppID 42 state changed : Update Required,Update Paused,", "10:24:20") is { Phase: InstallPhase.Paused, Speed: 0 } p1
+    && Steam(Until("10:24:12") + "\n[2026-12-24 10:24:20] AppID 42 state changed : Update Required,Update Paused,", "10:50:00").Done == p1.Done);
+Check("steam log: uninstalled game starts over", SteamDownloads.Read(Until("10:26:14") + "\n[2026-12-24 10:27:00] AppID 42 state changed : Uninstalled,", "42", DateTime.Parse("2026-12-24 10:27:01")) is null
+    && Steam(Until("10:26:14") + "\n[2026-12-24 10:27:00] AppID 42 state changed : Uninstalled,\n[2026-12-24 10:28:00] AppID 42 state changed : Update Required,", "10:28:01") is { Phase: InstallPhase.Queued, Total: 0 });
+Check("steam log: other games and rubbish", SteamDownloads.Read(steamLog, "4", DateTime.Now) is null && SteamDownloads.Read("[x]\n\n[2026-12-24 10:22:57]\nабв", "42", DateTime.Now) is null);
+Check("progress text", new InstallState(InstallPhase.Downloading, 12_240_656_793, 28_024_661_606, 40_000_000).Line == "11,4 з 26,1 ГБ   ·   лишилося близько 7 хв"
+    && new InstallState(InstallPhase.Downloading, 44, 100) is { Short: "44 %", Line: "Встановлюється" } && new InstallState(InstallPhase.Queued) is { Short: "У черзі", Part: null } && InstallState.Size(26698424380) == "24,9 ГБ");
+
 var now = new DateTime(2026, 12, 23, 1, 0, 0);
 Check("played today and yesterday", GameText.Played(now, TimeSpan.FromMinutes(43), now) == "Грали сьогодні, 43 хв" && GameText.Played(now.AddHours(-2), TimeSpan.FromHours(42.9), now) == "Грали вчора, 42 год");
 Check("played long ago or never", GameText.Played(new DateTime(2026, 11, 5), default, now) == "Грали 5 листопада" && GameText.Played(null, default, now) == "Ще не грали");
@@ -219,6 +257,28 @@ Check("changed file is refused", Refused((good.File, good.Release with { Sha256 
 Check("update is unpacked next to other versions", UpdateFiles.Unpack(good.File, Path.Combine(temp, "root"), good.Release) is var made && File.Exists(Path.Combine(made, "PadHome.exe")) && !Directory.Exists(made + ".new") && Path.GetFileName(made) == "1.2.3");
 Directory.Delete(temp, true);
 Check("one previous version is kept", UpdateFiles.Old(["a/0.9.0", "a/0.10.0", "a/0.2.0", "a/1.0.0", "a/1.1.0", "a/notes"], new(1, 0, 0)).SequenceEqual(["a/0.9.0", "a/0.2.0"]));
+
+Check("steam sign-in cookie", SteamAccount.Token("76561190000000001%7C%7Cabc.def") == ("76561190000000001", "abc.def") && new[] { null, "", "x", "7656%7C%7C", "abc%7C%7Cd", "1%7C%7Ca%7C%7Cb" }.All(c => SteamAccount.Token(c) is null));
+var owned = SteamAccount.Owned("""{"response":{"game_count":4,"games":[{"appid":10,"name":"Гра™ A","playtime_forever":90,"rtime_last_played":1700000000},{"appid":20,"name":"B","rtime_last_played":86400},{"appid":228980,"name":"Steamworks"},{"appid":30},5]}}""")!;
+Check("steam owned games", owned.Count == 2 && owned[0] is { Id: "10", Name: "Гра A", Minutes: 90, Kind: "" } && owned[0].LastPlayed?.Year == 2023 && owned[1] is { Id: "20", LastPlayed: null });
+Check("steam answer without a list keeps the old one", new[] { "", "[]", "{}", """{"response":{}}""", "<html>" }.All(j => SteamAccount.Owned(j) is null && SteamAccount.Family(j) is null && SteamAccount.FamilyGroup(j) is null));
+Check("steam family games", SteamAccount.Family("""{"response":{"apps":[{"appid":1,"name":"A","app_type":1,"exclude_reason":0},{"appid":2,"name":"B","exclude_reason":3},{"appid":3,"name":"Tool","app_type":4},{"appid":4,"name":"D","rt_playtime":5}]}}""")!.Select(g => g.Id + g.Kind).SequenceEqual(["1family", "4family"]));
+Check("steam family group", SteamAccount.FamilyGroup("""{"response":{"family_groupid":"77"}}""") == "77" && SteamAccount.FamilyGroup("""{"response":{"is_not_member_of_any_group":true,"family_groupid":"0"}}""") is null);
+string added = """{"response":{"apps":[{"appid":1,"name":"Free","owner_steamids":["7"],"exclude_reason":3,"app_type":1},{"appid":2,"name":"Other's","owner_steamids":["8"],"exclude_reason":3},{"appid":3,"name":"Bought","owner_steamids":["7"],"exclude_reason":0},{"appid":4,"name":"Tool","owner_steamids":["7"],"exclude_reason":3,"app_type":4}]}}""";
+Check("free games the user added", SteamAccount.Free(added, "7") is [{ Id: "1", Kind: "free" }] && SteamAccount.Free("{}", "7") is null);
+string[] shelf = ["INSIDE", "Diablo IV", "Warcraft III: Reforged", "Відьмак 3: Дикий гін", "Sid Meier's Civilization VII", "Anno 1800"];
+string Search(string query) => string.Join('|', shelf.Where(GameSearch.Best(shelf, query)));
+Check("search in the wrong layout", Search("штішву") == "INSIDE" && Search("ШТІШВУ") == "INSIDE" && Search("dslmvfr") == "Відьмак 3: Дикий гін" && Search("вшфидщ шм") == "Diablo IV");
+Check("search by sound", Search("діабло") == "Diablo IV" && Search("варкрафт") == "Warcraft III: Reforged" && Search("цивіліза") == "Sid Meier's Civilization VII" && Search("анно") == "Anno 1800");
+Check("search as typed comes first", Search("inside") == "INSIDE" && Search("відьмак") == "Відьмак 3: Дикий гін" && Search("") == string.Join('|', shelf) && Search("зщшгз") == "");
+Check("names in another language", OwnedGame.WithAliases([new("1", "Відьмак"), new("2", "ANNO")], [new("1", "The Witcher"), new("2", "ANNO")]) is [{ Alias: "The Witcher" }, { Alias: "" }]);
+bool Finds(string name, string query) => GameSearch.Matches(name, query);
+Check("search ignores case, order and marks", Finds("The Witcher 3: Wild Hunt", "wild witcher") && Finds("Pokémon", "pokemon") && Finds("Baldur's Gate 3", "baldurs") && Finds("S.T.A.L.K.E.R. 2", "stalker") && Finds("Half-Life 2", "halflife") && Finds("Їжак", "їжак") && Finds("x", ""));
+Check("search does not guess", !Finds("Half-Life 2", "life 3") && !Finds("Їжак", "іжак") && !Finds("Doom", "dooom"));
+
+Check("blizzard title numbers are codes", BattleNetAccount.Code(5730135) == "WoW" && BattleNetAccount.Code(17459) == "D3" && BattleNetAccount.Code(1465140039) == "WTCG" && new long[] { 0, -1, 1, 1L << 40 }.All(n => BattleNetAccount.Code(n) is null));
+Check("battle.net games without repeats", BattleNetAccount.Games("""{"gameAccounts":[{"titleId":5730135,"localizedGameName":"World of Warcraft®"},{"titleId":5730135,"localizedGameName":"World of Warcraft"},{"titleId":21298,"localizedGameName":"StarCraft II"},{"titleId":"x"},{"titleId":17459},7]}""")!.SequenceEqual([("WoW", "World of Warcraft"), ("S2", "StarCraft II")]));
+Check("battle.net answer without a list", new[] { "", "[]", "{}", "<html>", """{"gameAccounts":5}""" }.All(j => BattleNetAccount.Games(j) is null && !BattleNetAccount.SignedIn(j)) && BattleNetAccount.SignedIn("""{"authenticated":true}""") && !BattleNetAccount.SignedIn("""{"authenticated":"true"}"""));
 
 Console.WriteLine($"{total - failed}/{total} пройдено");
 return failed == 0 ? 0 : 1;

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using static PadHome.Lang;
 using static PadHome.Paint;
 
 namespace PadHome;
@@ -47,12 +48,33 @@ internal abstract class Page(double width, double height, double k)
     public bool More => Scrolled is var s && s.End - s.At > 1;
     public void Unwheel() => _wheeled = null;
 
+    private double _speed;
+    /// <summary>Їде до цілі як річ із вагою: м'яко розганяється й м'яко стає. Нові клацання коліщатка додаються до руху, а не починають його спочатку.</summary>
+    protected bool Slide(ref double scroll, double target, double dt)
+    {
+        if (dt <= 0) return true;
+        const double settle = 0.16;   // приблизний час гальмування, с
+        double w = 2 / settle, x = w * dt, fade = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), away = scroll - target, step = (_speed + w * away) * dt;
+        _speed = (_speed - w * step) * fade;
+        scroll = target + (away + step) * fade;
+        if (Math.Abs(scroll - target) > 0.3 || Math.Abs(_speed) > 4) return true;
+        (scroll, _speed) = (target, 0);
+        return false;
+    }
+
+
+    /// <summary>Набране з клавіатури, крім клавіш керування.</summary>
+    public virtual void Text(string text) { }
+    public virtual void Backspace() { }
+
     public abstract Leave Click(Point p);
     /// <summary>На що натиснула б миша в цій точці.</summary>
     public abstract Hover? Under(Point p);
     /// <summary>Рухає анімації; true, поки є що рухати.</summary>
     public abstract bool Step(double dt);
     public abstract void Draw(DrawingContext dc);
+    /// <summary>Те, що має бути поверх затемнення внизу.</summary>
+    public virtual void DrawOver(DrawingContext dc) { }
 
     protected Rect Place(double x, double y, double w, double h) => new(x * K, y * K, w * K, h * K);
 
@@ -79,26 +101,100 @@ internal abstract class Page(double width, double height, double k)
     }
 
     /// <summary>Вертикальна обкладинка гри.</summary>
-    protected void Cover(DrawingContext dc, Game game, Rect box, double radius)
+    /// <param name="plain">Без позначки «не встановлено».</param>
+    protected void Cover(DrawingContext dc, Game game, Rect box, double radius, bool plain = false)
     {
+        var cover = Covers.Get(game);
         dc.PushClip(new RectangleGeometry(box, radius, radius));
-        Picture(dc, game, game.Cover, box, game.CoverFocus);
-        if (!game.CoverHasName) dc.DrawRectangle(CoverShade, null, box);
-        if (game.Cover is null)
+        Picture(dc, game, cover, box, game.CoverFocus);
+        if (cover is not null && !game.CoverHasName) dc.DrawRectangle(CoverShade, null, box);
+        if (cover is null || (!game.CoverHasName && game.Logo is null))
         {
             double s = box.Width * 0.5;
-            if (game.Icon is { } icon) dc.DrawImage(icon, new Rect(box.X + (box.Width - s) / 2, box.Y + box.Height * 0.2, s, s));
+            if (cover is null && game.Icon is { } icon) dc.DrawImage(icon, new Rect(box.X + (box.Width - s) / 2, box.Y + box.Height * 0.2, s, s));
             var name = Layout(game.Name, box.Width * 0.1, White, Font, box.Width * 0.84, 3);
-            dc.DrawText(name, new Point(box.X + box.Width * 0.08, box.Bottom - box.Width * 0.08 - name.Height));
+            dc.DrawText(name, new Point(box.X + box.Width * 0.08, box.Bottom - box.Width * 0.08 - name.Height - (plain || game.State is null ? 0 : 38 * K)));
         }
         else if (!game.CoverHasName && game.Logo is { } logo)
         {
             double s = Math.Min(box.Width * 0.8 / logo.Width, box.Height * 0.42 / logo.Height), w = logo.Width * s, h = logo.Height * s;
             dc.DrawImage(logo, new Rect(box.X + (box.Width - w) / 2, box.Bottom - box.Width * 0.08 - h, w, h));
         }
+        if (!plain) Uninstalled(dc, box, game);
         dc.Pop();
     }
 
+    /// <summary>Тьмяніша, зі значком завантаження в кутку.</summary>
+    protected void Uninstalled(DrawingContext dc, Rect box, Game game)
+    {
+        if (game.State is { } state) { Installing(dc, box, state); return; }
+        if (game.Installed) return;
+        dc.DrawRectangle(Faded, null, box);
+        double r = Math.Min(17 * K, box.Width * 0.14);
+        var center = new Point(box.Right - r - 10 * K, box.Y + r + 10 * K);
+        dc.DrawEllipse(CoverShadeSolid, null, center, r, r);
+        Write(dc, "\uE896", center.X, center.Y - r * 0.5, r, White, Glyphs, center: true);
+    }
+
+    // ---------- кнопки гри, однакові на головному екрані й у картці ----------
+
+    protected enum Act { Play, Favorite, Store, Remove }
+
+    /// <summary>Видалення останнє, щоб не натиснути його замість «Грати».</summary>
+    protected static Act[] Acts(Game g) => [Act.Play, Act.Favorite, .. g.Page is null ? Array.Empty<Act>() : [Act.Store], .. g.Remove is null || !g.Installed || g.Waiting ? Array.Empty<Act>() : [Act.Remove]];
+
+    /// <summary>Порожньо, поки гра встановлюється: тоді головна кнопка лише показує перебіг.</summary>
+    protected static string Verb(Game g) => g.State is not null || g.Waiting ? "" : g.Installed ? T("Грати", "Play") : T("Встановити", "Install");
+
+    protected static string Caption(Game g, Act act) => act switch
+    {
+        Act.Favorite => g.Favorite ? T("Прибрати з улюблених", "Remove from favourites") : T("В улюблені", "Add to favourites"),
+        Act.Store => g.State is null ? T("Відкрити в магазині", "Open in the store") : T("Завантаження в магазині", "Downloads in the store"),
+        Act.Remove => T("Видалити гру", "Uninstall the game"),
+        _ => Verb(g)
+    };
+
+    /// <summary>Що відбувається з грою; порожньо, якщо нічого особливого.</summary>
+    protected static string Going(Game g) => g.Waiting ? $"{T("Підтвердьте у вікні", "Confirm in the window of")} {g.Store}" : g.State?.Line ?? "";
+
+    protected void MainButton(DrawingContext dc, Game game, Rect b, double size)
+    {
+        double round = Math.Min(Round(39), 39 * K);
+        bool busy = Verb(game).Length == 0;
+        dc.DrawRoundedRectangle(busy ? PanelGlass : ButtonFill, busy ? new Pen(Focus, 1.5 * K) : null, b, round, round);
+        var text = busy ? Layout(game.Waiting ? T("Чекаю…", "Waiting…") : game.State!.Short, 26 * K, Fore, Font, 0, 1) : Layout(Verb(game), size * K, ButtonInk, Font, 0, 1);
+        double up = busy && !game.Waiting && game.State!.Part is not null ? 5 * K : 0;
+        dc.DrawText(text, new Point(b.X + (b.Width - text.Width) / 2, b.Y + (b.Height - text.Height) / 2 - up));
+        if (up > 0) Bar(dc, new Rect(b.X + 34 * K, b.Bottom - 17 * K, b.Width - 68 * K, 5 * K), game.State!.Part!.Value);
+    }
+
+    protected static void Bar(DrawingContext dc, Rect b, double part)
+    {
+        dc.DrawRoundedRectangle(BarBack, null, b, b.Height / 2, b.Height / 2);
+        if (part > 0) dc.DrawRoundedRectangle(ButtonFill, null, new Rect(b.X, b.Y, Math.Max(b.Width * part, b.Height), b.Height), b.Height / 2, b.Height / 2);
+    }
+
+    private static readonly Brush BarBack = Frozen(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xFF, 0xFF)));
+
+    protected static string ActGlyph(Game g, Act act) => act switch { Act.Store => "\uE719", Act.Remove => "\uE74D", _ => g.Favorite ? "\uEB52" : "\uEB51" };
+
+    /// <summary>Перебіг унизу обкладинки.</summary>
+    private void Installing(DrawingContext dc, Rect box, InstallState state)
+    {
+        dc.DrawRectangle(Faded, null, box);
+        dc.DrawRectangle(CoverShade, null, box);
+        double pad = box.Width * 0.08;
+        Write(dc, state.Short, box.X + pad, box.Bottom - pad - 32 * K, 16 * K, White, Font, max: box.Width - 2 * pad);
+        Bar(dc, new Rect(box.X + pad, box.Bottom - pad - 6 * K, box.Width - 2 * pad, 6 * K), state.Part ?? 0);
+    }
+
+    protected void RoundButton(DrawingContext dc, Rect b, string glyph, Brush brush)
+    {
+        dc.DrawEllipse(PanelGlass, new Pen(Focus, 1.5 * K), new Point(b.X + b.Width / 2, b.Y + b.Height / 2), b.Width / 2, b.Height / 2);
+        Write(dc, glyph, b.X + b.Width / 2, b.Y + 21 * K, 36 * K, brush, Glyphs, center: true);
+    }
+
+    private static readonly Brush Faded = Frozen(new SolidColorBrush(Color.FromArgb(0x78, 0x0C, 0x0D, 0x0F))), CoverShadeSolid = Frozen(new SolidColorBrush(Color.FromArgb(0xD0, 0x0C, 0x0D, 0x0F)));
     private static readonly Brush CoverShade = Shade(0x0C0D0F, 0.4, 1, 0xD0);
 }
 

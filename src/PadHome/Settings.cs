@@ -13,6 +13,8 @@ internal sealed class Settings
     public string Theme { get; set; } = Themes.Standard;
     /// <summary>Видалені з налаштувань модулі магазинів: їхніх ігор і значків нема на головному екрані.</summary>
     public List<string> StoresOff { get; set; } = [];
+    /// <summary>Перемкнуті налаштування магазинів, «магазин:ключ».</summary>
+    public List<string> StoreOptions { get; set; } = [];
     public List<string> ExtensionsOff { get; set; } = [];
     /// <summary>Курсор зі стика: що користувач додав і прибрав сам.</summary>
     public List<string> CursorOn { get; set; } = [];

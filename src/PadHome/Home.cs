@@ -7,7 +7,7 @@ using static PadHome.Paint;
 
 namespace PadHome;
 
-internal enum PageId { Home, Apps, Settings }
+internal enum PageId { Home, Apps, Settings, All }
 
 /// <summary>
 /// Головне вікно: угорі вкладки, магазини й налаштування, під ними один з екранів. На відміну від перемикача це звичайне вікно, тому гра відкривається над ним.
@@ -25,6 +25,7 @@ internal sealed class Home
     private readonly Dictionary<PageId, Page> _pages;
     private readonly HomePage _home;
     private readonly AppsPage _apps;
+    private readonly AllGamesPage _all;
     private readonly SettingsPage _settings;
     private MenuItem[] _menu = [];
     private readonly Func<(string Glyph, Func<string> Name, Action Run)[]> _powerItems;
@@ -66,10 +67,11 @@ internal sealed class Home
         _w = SystemParameters.PrimaryScreenWidth; _h = SystemParameters.PrimaryScreenHeight;
         _k = Math.Min(_w / 1600, _h / 900);
         _powerItems = power;
-        _home = new HomePage(_w, _h, _k, Play, ToggleFavorite, ShowPageOf);
+        _home = new HomePage(_w, _h, _k, Play, ToggleFavorite, ShowPageOf, Remove, () => Go(PageId.All));
+        _all = new AllGamesPage(_w, _h, _k, Play, ToggleFavorite, ShowPageOf, Remove, Animate);
         _apps = new AppsPage(_w, _h, _k, Launch, Animate);
         _settings = new SettingsPage(_w, _h, _k, Restyle, Animate, _home.Count);
-        _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings };
+        _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings, [PageId.All] = _all };
 
         BuildMenu();
 
@@ -80,8 +82,13 @@ internal sealed class Home
             WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = _w, Height = _h, Content = _surface
         };
         Handle = new WindowInteropHelper(_window).EnsureHandle();
+        Paint.Scale = HwndSource.FromHwnd(Handle).CompositionTarget.TransformToDevice.M11;   // чіткий текст і розмір чужих вікон
         ApplyStyle();
         _window.KeyDown += (_, e) => { if (Keys.Map(e.Key) is { } value) { e.Handled = true; Input.Use(Device.Keys); Do(value); } };
+        _window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Back && _power is null && !_inMenu) { e.Handled = true; Current.Backspace(); Animate(); } };
+        _window.TextInput += (_, e) => { if (_power is null && !_inMenu && e.Text.Length > 0) { Current.Text(e.Text); Animate(); } };
+        Accounts.Changed += () => { Ready(_games); _all.Changed(); _settings.Reread("stores"); };
+        Covers.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
         _window.MouseMove += (_, e) => Point(e.GetPosition(_surface));
         _window.MouseLeave += (_, _) => { _hover = -1; _over = null; Current.Hovered = null; _surface.InvalidateVisual(); };
@@ -95,7 +102,7 @@ internal sealed class Home
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { if (!_covering) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        _window.Activated += (_, _) => { if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         CompositionTarget.Rendering += OnFrame;
         var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
@@ -113,6 +120,9 @@ internal sealed class Home
             _surface.InvalidateVisual();
         };
         tick.Start();
+        var watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        watch.Tick += (_, _) => Watch();
+        watch.Start();
         Updates.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         WindowsColors.Changed += () => _window.Dispatcher.BeginInvoke(() => { Restyle(); Animate(); });
         Batteries.Changed += () => _window.Dispatcher.BeginInvoke(() => { _surface.InvalidateVisual(); Animate(); });
@@ -152,7 +162,7 @@ internal sealed class Home
         _window.Title = T("Головний екран", "Home screen");   // цю назву видно в перемикачі
     }
 
-    private void Restyle() { Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); }
+    private void Restyle() { _installed = null; _epoch++; Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); }
 
     public void Show()
     {
@@ -211,14 +221,23 @@ internal sealed class Home
         _loading = false;
         if (games is null) return;
         _games = games;
-        foreach (var g in games) g.Favorite = Settings.Current.Favorites.Contains(g.Id);
-        _home.Fill(games);
+        // Встановлена гра важливіша за ту саму з акаунта.
+        var known = games.Select(g => g.Id).ToHashSet();
+        var owned = Accounts.Games().Where(g => !known.Contains(g.Id)).ToList();
+        List<Game> installing = [.. _installing.Values.Where(i => !known.Contains(i.Game.Id)).Select(i =>
+            (owned.Find(g => g.Id == i.Game.Id) is { } own ? i.Game with { Name = own.Name, LastPlayed = own.LastPlayed, Total = own.Total } : i.Game) with { State = i.State })];
+        known.UnionWith(installing.Select(g => g.Id));
+        List<Game> all = [.. installing, .. games, .. owned.Where(g => !known.Contains(g.Id))];
+        foreach (var g in all) (g.Favorite, g.Waiting) = (Settings.Current.Favorites.Contains(g.Id), _ask?.Game.Id == g.Id);
+        _shown = all;
+        _home.Fill([.. installing, .. games], all);
+        _all.Fill(all);
         Animate();
     }
 
     private void ShowPageOf(Game game)
     {
-        if (_message is not null || game.Page is not { } open) return;
+        if ((_message is not null && !_told) || game.Page is not { } open) return;
         Log.Write($"Сторінка в магазині: {game.Id}");
         Say($"{T("Відкриваю", "Opening")}: {game.Store}", 30);
         open();
@@ -234,7 +253,12 @@ internal sealed class Home
 
     private void Play(Game game)
     {
-        if (_message is not null && _starting == game.Id) return;   // друге натискання, поки гра ще відкривається
+        if (!game.Installed)
+        {
+            if (game.State is null) Ask(game, false);
+            return;
+        }
+        if (_message is not null && !_told && _starting == game.Id) return;   // друге натискання, поки гра ще відкривається
         _starting = game.Id;
         try
         {
@@ -248,6 +272,137 @@ internal sealed class Home
             _starting = null;
             Log.Write($"{game.Name} не запустилась: {ex.Message}");
             Say($"{game.Name}: {T("не вдалося запустити", "could not start")}", 5);
+        }
+    }
+
+    // ---------- встановлення й видалення ----------
+
+    /// <summary>Питання, на яке користувач зараз відповідає у вікні магазину.</summary>
+    /// <param name="Before">Вікна магазину, що вже були: питання з'явиться в новому.</param>
+    private sealed class Question(Game game, bool remove, IStore store, HashSet<IntPtr> before, TimeSpan since)
+    {
+        public Game Game => game;
+        public bool Remove => remove;
+        public IStore Store => store;
+        public HashSet<IntPtr> Before => before;
+        public TimeSpan Since => since;
+        public IntPtr Window;    // вікно з питанням, коли вже з'явилося
+        public TimeSpan? Back;   // відколи PadHome знову спереду
+        public TimeSpan? Gone;   // відколи вікна з питанням нема
+    }
+
+    private Question? _ask;
+    private Dictionary<string, Installation> _installing = [];
+    private HashSet<string>? _installed;
+    private List<Game> _shown = [];
+    private bool _reading;
+    private int _epoch;   // модуль щойно вимкнули чи ввімкнули: його ігри не видалено й не встановлено
+    private TimeSpan _read, _lively, _armedUntil;   // _lively: доки перевіряти часто
+    private string? _armed;
+
+    private void Remove(Game game)
+    {
+        if (game.Remove is null || _ask is not null) return;
+        if (!game.RemoveAsks && (_armed != game.Id || _clock.Elapsed > _armedUntil))
+        {
+            (_armed, _armedUntil) = (game.Id, _clock.Elapsed + TimeSpan.FromSeconds(5));
+            Tell($"{T("Натисніть ще раз, щоб видалити", "Press again to uninstall")}: {game.Name}", 5);
+            return;
+        }
+        _armed = null;
+        Ask(game, true);
+    }
+
+    private void Ask(Game game, bool remove)
+    {
+        if (_ask is not null || (_message is not null && !_told) || Stores.Active.FirstOrDefault(s => s.Name == game.Store) is not { } store) return;
+        Log.Write($"{(remove ? "Видалення" : "Встановлення")}: {game.Id}");
+        _message = null;
+        _ask = new(game, remove, store, store.AsksApart ? [.. WindowsOf(store)] : [], _clock.Elapsed);
+        Native.SetTopmost(Handle, true);   // поки магазин готує питання, його вікна не миготять
+        try { if (remove) game.Remove!(); else game.Launch(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _ask = null;   // зокрема відмова у вікні Windows «Дозволити зміни?»
+            Native.SetTopmost(Handle, false);
+            Log.Write($"{game.Store}: {ex.Message}");
+            Tell($"{game.Store}: {T("не вдалося відкрити", "could not open")}", 5);
+        }
+        Ready(_games);
+    }
+
+    private static IEnumerable<IntPtr> WindowsOf(IStore store) => Native.AppWindows().Where(w => store.Owns(Native.ProcessPath(w.Process)) && store.Asks(w.Handle, w.Title)).Select(w => w.Handle);
+
+    private void Answered(string why, bool front)
+    {
+        Log.Write($"Магазин, {why}: {_ask!.Game.Id}");
+        _ask = null;
+        Native.SetTopmost(Handle, false);
+        _lively = _clock.Elapsed + TimeSpan.FromMinutes(3);   // файли гри можуть зникати не одразу
+        Ready(_games);
+        if (front) Native.BringToFront(Handle);
+    }
+
+    /// <summary>Двічі на секунду: чи відповів користувач магазину і як посувається встановлення.</summary>
+    private void Watch()
+    {
+        if (!_window.IsVisible) return;
+        var now = _clock.Elapsed;
+        if (_ask is { } ask)
+        {
+            if (ask.Window == IntPtr.Zero || !Native.IsShown(ask.Window))
+            {
+                // Після одного питання може бути друге, наприклад угода.
+                var window = WindowsOf(ask.Store).FirstOrDefault(w => !ask.Before.Contains(w));
+                if (window != IntPtr.Zero)
+                {
+                    (ask.Window, ask.Gone) = (window, null);
+                    // PadHome стає одразу під питанням, тож решти вікон магазину не видно.
+                    Native.PlaceBelow(Handle, window);
+                    Native.BringToFront(window);
+                }
+                else if (ask.Window != IntPtr.Zero) ask.Gone ??= now;
+            }
+            ask.Back = ask.Window != IntPtr.Zero && InFront ? ask.Back ?? now : null;
+            if (now - ask.Gone > TimeSpan.FromSeconds(1.5)) Answered("вікно закрито", true);
+            else if (now - ask.Back > TimeSpan.FromSeconds(2) || (ask.Window == IntPtr.Zero && now - ask.Since > TimeSpan.FromSeconds(120))) Answered("без відповіді", false);
+        }
+        // Коли спереду гра, не читаємо нічого.
+        if (_reading || (!InFront && _ask is null)) return;
+        if (now - _read < TimeSpan.FromSeconds(_ask is not null ? 0.4 : _installing.Count > 0 || now < _lively ? 2 : 15)) return;
+        (_reading, _read) = (true, now);
+        int epoch = _epoch;
+        Task.Run(() =>
+        {
+            StoreState? state = null;
+            try { state = Installs.Read(); }
+            catch (Exception ex) { Log.Write($"Стан магазинів: {ex}"); }
+            _window.Dispatcher.BeginInvoke(() => { _reading = false; if (state is not null && epoch == _epoch) Apply(state); });
+        });
+    }
+
+    private void Apply(StoreState state)
+    {
+        var (before, old) = (_installed, _installing);
+        _installed = state.Installed;
+        _installing = state.Installing.Where(i => !state.Installed.Contains(i.Game.Id)).DistinctBy(i => i.Game.Id).ToDictionary(i => i.Game.Id);
+        if (_ask is { } ask)
+        {
+            string id = ask.Game.Id;
+            if (ask.Remove ? !_installed.Contains(id) : _installing.ContainsKey(id) || _installed.Contains(id)) Answered(ask.Remove ? "видалено" : "підтверджено", true);
+        }
+        if (before is not null && !before.SetEquals(_installed))
+        {
+            string Name(string id) => old.GetValueOrDefault(id)?.Game.Name ?? _shown.Find(g => g.Id == id)?.Name ?? "";
+            foreach (var id in _installed.Except(before)) { Log.Write($"Встановлено: {id}"); if (old.ContainsKey(id)) Tell($"{T("Встановлено", "Installed")}: {Name(id)}", 5); }
+            foreach (var id in before.Except(_installed)) { Log.Write($"Видалено: {id}"); Tell($"{T("Видалено", "Uninstalled")}: {Name(id)}", 5); }
+            Load();
+        }
+        if (!old.Keys.ToHashSet().SetEquals(_installing.Keys)) Ready(_games);
+        else if (_installing.Count > 0)
+        {
+            foreach (var g in _shown) if (_installing.TryGetValue(g.Id, out var i)) g.State = i.State;
+            _surface.InvalidateVisual();
         }
     }
 
@@ -325,7 +480,9 @@ internal sealed class Home
         Native.BringToFront(window);
     }
 
-    private void Say(string text, int seconds) { _message = _messageText = text; _messageUntil = _clock.Elapsed + TimeSpan.FromSeconds(seconds); Animate(); }
+    private bool _told;   // повідомлення лише розповідає: без кільця, і натискань не затримує
+    private void Tell(string text, int seconds) { if (_message is not null && !_told) return; Say(text, seconds); _told = true; }
+    private void Say(string text, int seconds) { _told = false; _message = _messageText = text; _messageUntil = _clock.Elapsed + TimeSpan.FromSeconds(seconds); Animate(); }
 
     // ---------- керування ----------
 
@@ -433,7 +590,7 @@ internal sealed class Home
     {
         _inMenu = false;
         if (item.Page is { } page) Go(page);
-        else if (_message is null || item.Glyph == PowerGlyph) item.Run!();
+        else if (_message is null || _told || item.Glyph == PowerGlyph) item.Run!();
     }
 
     private void Click(Point p)
@@ -544,6 +701,7 @@ internal sealed class Home
         Write(dc, DateTime.Now.ToString("HH:mm"), _w - 42 * _k, 26 * _k, 38 * _k, Fore, Font, right: true);
         // Під підказками вміст, що йде нижче, гасне: інакше їх не прочитати.
         if (Current.More && _page != PageId.Settings) dc.DrawRectangle(_hintShade, null, new Rect(Side ? 86 * _k : 0, _h - 110 * _k, _w, 110 * _k));
+        Current.DrawOver(dc);
         Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Current.Hints);
         if (_powerShown > 0.01) DrawPower(dc);
         if (_messageShown > 0.01) DrawMessage(dc);
@@ -688,11 +846,12 @@ internal sealed class Home
     private void DrawMessage(DrawingContext dc)
     {
         var text = Layout(_messageText, 22 * _k, Fore, Font, _w * 0.6, 1);
-        double ring = 26 * _k;
+        double ring = _told ? 0 : 26 * _k;
         var pill = new Rect((_w - text.Width - ring) / 2 - 40 * _k, _h - 150 * _k + (1 - _messageShown) * 40 * _k, text.Width + ring + 82 * _k, 62 * _k);
         dc.PushOpacity(_messageShown);
         dc.DrawRoundedRectangle(PanelFill, new Pen(Focus, 1.5 * _k), pill, 31 * _k, 31 * _k);
         var center = new Point(pill.X + 32 * _k + ring / 2, pill.Y + pill.Height / 2);
+        if (_told) { dc.DrawText(text, new Point(pill.X + (pill.Width - text.Width) / 2, pill.Y + (pill.Height - text.Height) / 2)); dc.Pop(); return; }
         double angle = _clock.Elapsed.TotalSeconds * 5;
         var arc = new StreamGeometry();
         using (var c = arc.Open())
