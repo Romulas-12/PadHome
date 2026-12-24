@@ -88,7 +88,8 @@ internal static class Paint
     }
 
     /// <summary>Власні значки, контуром, як решта значків Windows: геймпад з іконки PadHome і чотири віконця.</summary>
-    public const string PadIcon = "pad", StartIcon = "start";
+    public const string PadIcon = "pad", StartIcon = "start", CupIcon = "cup";
+    private static readonly Geometry CupShape = Shape("M 7,4 L 17,4 L 17,10 A 5,5 0 0 1 7,10 Z M 7,6 L 4,6 L 4,7 A 4,4 0 0 0 8,11 M 17,6 L 20,6 L 20,7 A 4,4 0 0 1 16,11 M 12,15 L 12,18 M 8.5,20 L 15.5,20 M 10,18 L 14,18");
     private static readonly Geometry PadShape = Shape("M 84,128 L 172,128 C 198,128 208,144 214,170 L 220,196 C 225,220 200,230 186,212 L 174,196 L 82,196 L 70,212 C 56,230 31,220 36,196 L 42,170 C 48,144 58,128 84,128 Z M 90,146 L 90,178 M 74,162 L 106,162");
     private static Geometry Shape(string path) { var g = Geometry.Parse(path); g.Freeze(); return g; }
 
@@ -96,6 +97,14 @@ internal static class Paint
     /// <param name="y">Верх рядка, як у Write.</param>
     public static void Icon(DrawingContext dc, string icon, double x, double y, double size, Brush brush)
     {
+        if (icon == CupIcon)
+        {
+            double unit = size / 20;
+            dc.PushTransform(new MatrixTransform(unit, 0, 0, unit, x - 12 * unit, y - 2 * unit));
+            dc.DrawGeometry(null, new Pen(brush, 1.5) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, CupShape);
+            dc.Pop();
+            return;
+        }
         if (icon is not (PadIcon or StartIcon)) { Write(dc, icon, x, y, size, brush, Glyphs, center: true); return; }
         double line = size / 15, middle = y + size / 2;
         if (icon == StartIcon)

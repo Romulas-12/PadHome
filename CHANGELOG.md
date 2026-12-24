@@ -2,6 +2,16 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.4
+
+### Українською
+- Досягнення ігор Steam: скільки отримано, видно праворуч від видалення гри, а натискання відкриває весь список, з датами й рідкісністю
+- Після гри PadHome показує нові досягнення
+
+### English
+- Achievements of Steam games: the count is to the right of the uninstall button, and pressing it opens the whole list, with dates and rarity
+- After a game PadHome shows the new achievements
+
 ## 0.4.3
 
 ### Українською

@@ -270,9 +270,15 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         return r;
     }
 
+    /// <summary>Відкрити досягнення гри.</summary>
+    public Action<Game> Awards { get; set; } = _ => { };
+    /// <summary>Останнім, праворуч від видалення, стоїть лічильник досягнень.</summary>
+    private static new Act[] Acts(Game game) => Achievements.Of(game) is null ? Page.Acts(game) : [.. Page.Acts(game), Act.Awards];
+    private static string Count(Game game) => Achievements.Of(game) is { } all ? $"{all.Count(a => a.At is not null)} / {all.Count}" : "";
+
     private int Buttons => Chosen is { } game ? Acts(game).Length : 0;
     private double ButtonRound(int i) => i == 0 ? Math.Min(Round(39), 39 * K) : 39 * K;
-    private Rect ButtonBox(Section s, int i) { var r = i == 0 ? Place(Left, s.Y + 182, 260, 78) : Place(Left + 280 + (i - 1) * 94, s.Y + 182, 78, 78); r.Y -= _scroll; return r; }
+    private Rect ButtonBox(Section s, int i) { var r = i == 0 ? Place(Left, s.Y + 182, 260, 78) : Place(Left + 280 + (i - 1) * 94, s.Y + 182, 78, 78); r.Y -= _scroll; if (Chosen is { } game && Acts(game).ElementAtOrDefault(i) == Act.Awards) r.Width = Layout(Count(game), 23 * K, Fore, Font, 0, 1).Width + 92 * K; return r; }
 
     private void Press(Game game, int button) 
     {
@@ -283,6 +289,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
             case Act.Remove: remove(game); break;
             case Act.Close: Quit(game); break;
             case Act.Sleep: ToggleSleep(); break;
+            case Act.Awards: Awards(game); break;
             default: play(game); break;
         }
     }
@@ -368,6 +375,14 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         return !g.Installed ? $"{T("Не встановлено", "Not installed")}   ·   {played}" : g.Size > 0 ? $"{played}   ·   {InstallState.Size(g.Size)} {T("на диску", "on disk")}" : played;
     }
 
+    private void DrawCount(DrawingContext dc, Game game, Rect b)
+    {
+        dc.DrawRoundedRectangle(PanelGlass, new Pen(Focus, 1.5 * K), b, b.Height / 2, b.Height / 2);
+        Icon(dc, CupIcon, b.X + 40 * K, b.Y + 23 * K, 32 * K, Fore);
+        var count = Layout(Count(game), 23 * K, Fore, Font, 0, 1);
+        dc.DrawText(count, new Point(b.X + 66 * K, b.Y + (b.Height - count.Height) / 2));
+    }
+
     private void DrawInfo(DrawingContext dc, Game game, Section s)
     {
         dc.PushOpacity(_info);
@@ -387,7 +402,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
         var button = ButtonBox(s, 0);
         MainButton(dc, game, button, 34);
         var acts = Acts(game);
-        for (int i = 1; i < acts.Length; i++) RoundButton(dc, ButtonBox(s, i), ActGlyph(game, acts[i]), ActBrush(game, acts[i]));
+        for (int i = 1; i < acts.Length; i++) if (acts[i] == Act.Awards) DrawCount(dc, game, ButtonBox(s, i)); else RoundButton(dc, ButtonBox(s, i), ActGlyph(game, acts[i]), ActBrush(game, acts[i]));
         // Значок без напису не пояснює себе, тому вибраний або той, що під мишею, має підпис.
         int named = Focused && _focus == "info" ? _button : Hovered is ("button", int over) ? over : 0;
         string label = named > 0 && named < acts.Length ? Caption(game, acts[named]) : "";

@@ -145,7 +145,7 @@ internal abstract class Page(double width, double height, double k)
 
     // ---------- кнопки гри, однакові на головному екрані й у картці ----------
 
-    protected enum Act { Play, Close, Favorite, Store, Sleep, Remove }
+    protected enum Act { Play, Close, Favorite, Store, Sleep, Remove, Awards }
 
     /// <summary>Закрити запущену гру; питає головне вікно.</summary>
     public Action<Game> Quit { get; set; } = _ => { };
@@ -168,6 +168,7 @@ internal abstract class Page(double width, double height, double k)
         Act.Store => g.State is null ? T("Відкрити в магазині", "Open in the store") : T("Завантаження в магазині", "Downloads in the store"),
         Act.Remove => T("Видалити гру", "Uninstall the game"),
         Act.Close => T("Закрити гру", "Close the game"),
+        Act.Awards => T("Досягнення", "Achievements"),
         Act.Sleep => SleepOn ? T("Не засинати після завантаження", "Do not sleep after downloads") : T("Сон після завантаження", "Sleep after downloads"),
         _ => Verb(g)
     };

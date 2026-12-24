@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 
@@ -67,6 +68,86 @@ public sealed record SteamApp(string Id, string Name, bool Ready, long LastPlaye
         return id.Length == 0 || !id.All(char.IsAsciiDigit) || name.Length == 0 || id == Redistributables
             ? null : new SteamApp(id, GameText.CleanName(name), (app["StateFlags"].Number & 4) != 0, app["LastPlayed"].Number,
                 app["SizeOnDisk"].Number, app["BytesDownloaded"].Number, app["BytesToDownload"].Number, (app["StateFlags"].Number & 2048) != 0, app["installdir"].Value ?? "");
+    }
+}
+
+/// <summary>
+/// Досягнення гри. Що й коли отримано, Steam тримає у файлі UserGameStats_акаунт_гра.bin (двійковий KeyValues); назви, іконки й рідкісність
+/// віддає відкрито, без входу. Зв'язує їх internal_key: номер лічильника на 256 плюс номер біта в ньому.
+/// </summary>
+public static class SteamAchievements
+{
+    private const string Icons = "https://shared.steamstatic.com/community_assets/images/apps/";
+
+    /// <returns>Ключ і час отримання; null, якщо файл не такий, як очікували.</returns>
+    public static Dictionary<int, long>? Got(byte[] file)
+    {
+        var got = new Dictionary<int, long>();
+        try
+        {
+            using var reader = new BinaryReader(new MemoryStream(file));
+            Read(reader, [], (path, value) =>
+            {
+                // cache / номер лічильника / AchievementTimes / номер біта
+                if (path.Count == 4 && path[2] == "AchievementTimes" && int.TryParse(path[1], out int stat) && int.TryParse(path[3], out int bit) && value > 0) got[stat * 256 + bit] = value;
+            });
+            return got;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { return null; }
+    }
+
+    private static void Read(BinaryReader reader, List<string> path, Action<IReadOnlyList<string>, long> found)
+    {
+        if (path.Count > 16) throw new InvalidDataException("надто глибоко");
+        while (reader.BaseStream.Position < reader.BaseStream.Length)
+        {
+            byte type = reader.ReadByte();
+            if (type == 8) return;   // кінець розділу
+            path.Add(Text(reader));
+            switch (type)
+            {
+                case 0: Read(reader, path, found); break;
+                case 1: Text(reader); break;
+                case 2: found(path, reader.ReadInt32()); break;
+                case 3 or 4 or 6: reader.ReadInt32(); break;
+                case 7 or 10: reader.ReadInt64(); break;
+                default: throw new InvalidDataException($"тип {type}");
+            }
+            path.RemoveAt(path.Count - 1);
+        }
+        if (path.Count > 0) throw new InvalidDataException("файл обірвано");
+    }
+
+    private static string Text(BinaryReader reader)
+    {
+        var bytes = new List<byte>();
+        for (byte b; (b = reader.ReadByte()) != 0;) bytes.Add(b);
+        return Encoding.UTF8.GetString([.. bytes]);
+    }
+
+    /// <returns>null, якщо відповідь не така, як очікували; порожньо, якщо досягнень у грі нема.</returns>
+    public static List<Achievement>? Parse(string json, string app, Dictionary<int, long> got)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (!document.RootElement.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object) return null;
+            var result = new List<Achievement>();
+            if (!response.TryGetProperty("achievements", out var list) || list.ValueKind != JsonValueKind.Array) return result;
+            foreach (var a in list.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.Object))
+            {
+                string Str(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+                if (Str("localized_name") is not { Length: > 0 } name || (a.TryGetProperty("archived", out var archived) && archived.ValueKind == JsonValueKind.True)) continue;
+                int key = a.TryGetProperty("internal_key", out var k) && k.TryGetInt32(out int n) ? n : -1;
+                DateTime? at = got.TryGetValue(key, out long time) ? DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime : null;
+                string icon = Str(at is null ? "icon_gray" : "icon");
+                bool safe = icon.Length > 0 && icon.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_');
+                result.Add(new(Str("internal_name"), name.Trim(), Str("localized_desc").Trim(), safe ? $"{Icons}{app}/{icon}" : "",
+                    double.TryParse(Str("player_percent_unlocked"), CultureInfo.InvariantCulture, out double percent) ? percent : 0, a.TryGetProperty("hidden", out var hidden) && hidden.ValueKind == JsonValueKind.True, at));
+            }
+            return result;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
     }
 }
 

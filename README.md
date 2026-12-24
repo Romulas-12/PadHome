@@ -14,6 +14,7 @@ A home screen and Start for Windows 11 that you drive with a DualSense controlle
 
 - **Games:** your favourites on top, the chosen game with its art across the screen, and the installed Steam and Battle.net library below. The store itself starts the game. The plus tile opens all games of your accounts, with search; PadHome installs and uninstalls Steam games itself if you are signed in, through the same requests Steam's site uses for remote installs; otherwise you confirm in the window of the store. PadHome shows the progress. The library and all games can be sorted: recent, by name, by play time, by size; in the library this is △.
 - **A running game** comes first, with Resume and Close the game. PadHome asks the game to close the way the window's cross does, and forces it only when it does not respond and you agree.
+- **Achievements** of installed Steam games: what you have and since when, and how many players have it. PadHome reads yours from Steam's files on this PC and asks Steam for the public list of the game once a week, without your account.
 - **Power:** sleep, sleep after downloads, restart, shut down, switch user and sign out from the top right corner. If a game is running, PadHome warns first. In Xbox mode Windows has its own power menu, so PadHome hides this one.
 - **Stores:** the Steam store opens in Big Picture. Battle.net has no controller support, so there the right stick moves the cursor, R2 clicks, the left stick scrolls, △ opens the touch keyboard and ○ is Esc. Signing in and buying always happen in the stores themselves.
 - **Start:** tiles for the installed apps, with your pinned ones first.
@@ -80,7 +81,7 @@ PadHome opens the home screen. `--background` only waits for the PS button; `--o
 
 Settings, pinned apps, launch times and the log are kept in `%LOCALAPPDATA%\PadHome`. If you sign in to a store (Settings → Stores, optional), you do it on the store's own page in Microsoft Edge WebView2. PadHome does not read or store the password. The sign-in stays in a browser profile that Windows encrypts for your user, the list of games in `accounts`, and Sign out erases both. The list is read again twice a day and when you open all games. When you are signed in, what you type in the search of games is also sent to the Steam store, together with your Windows country for the prices; the menu of the store turns that off.
 
-Otherwise PadHome goes online for two things: it downloads artwork of your games, once, from the image servers of Steam and Blizzard (`--no-downloads` turns that off), and twice a day it asks GitHub for new versions of itself and its store modules (`--no-updates` turns that off). It installs an update only when you press Update.
+Otherwise PadHome goes online for three things: once a week it asks Steam for the public list of achievements and their icons, it downloads artwork of your games, once, from the image servers of Steam and Blizzard (`--no-downloads` turns that off), and twice a day it asks GitHub for new versions of itself and its store modules (`--no-updates` turns that off). It installs an update only when you press Update.
 
 ## Game libraries
 

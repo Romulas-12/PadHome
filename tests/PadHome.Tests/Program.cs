@@ -345,6 +345,22 @@ Check("sleep: once", sleep.Update(Sec(160.5), false, false) == SleepStep.Now && 
 sleep.Set(true); sleep.Update(Sec(200), false, false); sleep.Update(Sec(215), false, false); sleep.Set(false);
 Check("sleep: cancelled", sleep.Update(Sec(400), false, false) == SleepStep.Off);
 
+// Файл досягнень Steam: лічильник 59 має біти 0 і 3, лічильник 2 лише число.
+static byte[] Kv(params object[] parts) { using var m = new MemoryStream(); foreach (var p in parts) { if (p is byte b) m.WriteByte(b); else if (p is int n) m.Write(BitConverter.GetBytes(n)); else { m.Write(System.Text.Encoding.UTF8.GetBytes((string)p)); m.WriteByte(0); } } return m.ToArray(); }
+const byte Sub = 0, Num = 2, End = 8;
+byte[] statsFile = Kv(Sub, "cache", Num, "crc", 77, Num, "PendingChanges", 0, Sub, "59", Num, "data", 9, Sub, "AchievementTimes", Num, "0", 1700000000, Num, "3", 1700000500, End, End, Sub, "2", Num, "data", 41, End, End, End);
+var unlocked = SteamAchievements.Got(statsFile);
+Check("steam achievements file", unlocked is { Count: 2 } && unlocked[59 * 256] == 1700000000 && unlocked[59 * 256 + 3] == 1700000500);
+Check("steam achievements file: cut off or foreign", SteamAchievements.Got(statsFile[..40]) is null && SteamAchievements.Got([5, 65, 0]) is null && SteamAchievements.Got([]) is { Count: 0 });
+string listed = """{"response":{"achievements":[{"internal_name":"A","localized_name":"Легке","localized_desc":"d","icon":"aa.jpg","icon_gray":"bb.jpg","player_percent_unlocked":"75.5","internal_key":15104},{"internal_name":"B","localized_name":"Рідкісне","icon":"../x.jpg","icon_gray":"../y.jpg","hidden":true,"player_percent_unlocked":"0.4","internal_key":5},{"internal_name":"C","localized_name":"Середнє","icon":"c.jpg","icon_gray":"d.jpg","player_percent_unlocked":"20","internal_key":6},{"internal_name":"D","localized_name":"Старе","archived":true,"internal_key":7}]}}""";
+var awards = SteamAchievements.Parse(listed, "10", unlocked!)!;
+Check("steam achievements list", awards.Count == 3 && awards[0] is { Name: "Легке", Percent: 75.5, At: not null } && awards[0].Icon.EndsWith("/10/aa.jpg") && awards[1] is { Hidden: true, At: null, Icon: "" } && awards[2].Icon.EndsWith("/10/d.jpg"));
+Check("steam achievements: none and rubbish", SteamAchievements.Parse("""{"response":{}}""", "10", []) is { Count: 0 } && new[] { "", "[]", "{}", "<html>", """{"response":5}""" }.All(j => SteamAchievements.Parse(j, "10", []) is null));
+Check("achievements: unlocked first, then the easiest", Achievement.Sorted(awards.AsEnumerable().Reverse()).Select(a => a.Id).SequenceEqual(["A", "C", "B"]));
+Check("achievements: what is new", Achievement.Fresh(SteamAchievements.Parse(listed, "10", [])!, awards) is [{ Id: "A" }] && Achievement.Fresh(awards, awards).Count == 0);
+var noon = new DateTime(2026, 12, 24, 12, 0, 0);
+Check("achievements: dates and share", (awards[0] with { At = noon }).When(noon) == "Сьогодні, 12:00" && (awards[0] with { At = noon.AddDays(-1) }).When(noon) == "Вчора, 12:00" && (awards[0] with { At = new DateTime(2026, 12, 20) }).When(noon) == "20 грудня" && awards[0].Share == "76 % гравців" && awards[1].Share == "0,4 % гравців" && awards[1].When(noon) == "");
+
 // Записи, обірвані вимкненням живлення: порожній файл, половина, нулі.
 string safeRoot = Path.Combine(Path.GetTempPath(), "padhome-safe-" + Guid.NewGuid().ToString("N")), safe = Path.Combine(safeRoot, "deep", "a.json");
 var said = new List<string>();

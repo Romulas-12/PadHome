@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of the module release.
 
+## 1.2.0
+
+### Українською
+- Досягнення ігор
+
+### English
+- Achievements of games
+
 ## 1.1.0
 
 ### Українською

@@ -7,7 +7,7 @@ using static PadHome.Paint;
 
 namespace PadHome;
 
-internal enum PageId { Home, Apps, Settings, All }
+internal enum PageId { Home, Apps, Settings, All, Awards }
 
 /// <param name="Question">Що спитати, якщо працює гра; null, якщо гру це не закриває.</param>
 /// <param name="Sleeps">Це пункт «Сон».</param>
@@ -33,6 +33,7 @@ internal sealed class Home
     private readonly AllGamesPage _all;
     private readonly SettingsPage _settings;
     private readonly ConfirmPage _confirm;
+    private readonly AchievementsPage _awards;
     private MenuItem[] _menu = [];
     private readonly Func<PowerItem[]> _powerItems;
     private PowerItem[]? _power;   // відкрите меню живлення
@@ -80,7 +81,9 @@ internal sealed class Home
         _apps = new AppsPage(_w, _h, _k, Launch, Animate);
         _settings = new SettingsPage(_w, _h, _k, Restyle, Animate, _home.Count);
         _confirm = new ConfirmPage(_w, _h, _k, Agreed);
-        _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings, [PageId.All] = _all };
+        _pages = new() { [PageId.Home] = _home, [PageId.Apps] = _apps, [PageId.Settings] = _settings, [PageId.All] = _all, [PageId.Awards] = _awards = new AchievementsPage(_w, _h, _k) };
+        _home.Awards = game => { _awards.Open(game); Go(PageId.Awards); };
+        Achievements.Changed += () => { _awards.Read(); Animate(); };
 
         foreach (var page in _pages.Values) (page.Quit, page.ToggleSleep) = (AskQuit, ToggleSleep);
         BuildMenu();
@@ -118,7 +121,7 @@ internal sealed class Home
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); foreach (var id in _running.Keys) CheckAwards(id); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         // Без анімацій рухається лише тло, а йому досить 30 кадрів: тоді WPF не прокидається на кожен кадр екрана.
         var slow = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         slow.Tick += (_, e) => { if (!_everyFrame) OnFrame(null, e); };
@@ -136,6 +139,7 @@ internal sealed class Home
                 Animate();
             }
             if (_message is not null && _clock.Elapsed > _messageUntil) { _message = null; Animate(); }
+            if (_award is not null && _clock.Elapsed > _awardUntil) { _award = null; Animate(); }
             if (InFront) Batteries.Refresh();
             if (_saver && !InFront) Wake();
             else if (!_saver && Settings.Current.SaverMinutes is > 0 and var minutes && InFront && _splash is null && _ask is null && _power is null && !_confirm.IsOpen && !Current.Modal && !AllGamesPage.Typing
@@ -185,7 +189,7 @@ internal sealed class Home
         _window.Title = T("Головний екран", "Home screen");   // цю назву видно в перемикачі
     }
 
-    private void Restyle() { _installed = null; _epoch++; Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); }
+    private void Restyle() { Achievements.Forget(); _installed = null; _epoch++; Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); }
 
     /// <summary>Екран став іншого розміру; висота в одиницях WPF.</summary>
     public event Action<double>? Resized;
@@ -369,11 +373,52 @@ internal sealed class Home
             }
         if (now.Count == _running.Count && now.All(r => _running.TryGetValue(r.Key, out var known) && known == r.Value)) return;
         var started = now.Keys.Except(_running.Keys).ToList();
-        foreach (var id in started) Log.Write($"Працює: {id}");
-        foreach (var id in _running.Keys.Except(now.Keys)) Log.Write($"Закрито: {id}");
+        // Що отримано до початку гри, треба знати заздалегідь: інакше не видно, що нового.
+        foreach (var id in started) { Log.Write($"Працює: {id}"); if (_games.Find(g => g.Id == id) is { } game) Achievements.Of(game); }
+        foreach (var id in _running.Keys.Except(now.Keys)) { Log.Write($"Закрито: {id}"); CheckAwards(id, true); }
         _running = now;
         Ready(_games);
         if (started.Count > 0 && _page == PageId.Home && !_confirm.IsOpen) _home.Choose(started[0]);
+    }
+
+    private (Achievement First, Game Icon, int More)? _award, _awardDrawn;
+    private TimeSpan _awardUntil;
+    private double _awardShown;
+
+    /// <param name="twice">Гру щойно закрили: Steam може записати файл трохи пізніше.</param>
+    private async void CheckAwards(string id, bool twice = false)
+    {
+        for (int i = 0; i < (twice ? 2 : 1); i++)
+        {
+            if (i > 0) await Task.Delay(TimeSpan.FromSeconds(10));
+            if (_games.Find(g => g.Id == id) is not { } game) return;
+            Achievements.Read(game, news =>
+            {
+                Log.Write($"Нові досягнення: {id}, {news.Count}");
+                var first = news[0];   // найрідкісніше
+                _awardDrawn = _award = (first, AchievementsPage.IconOf(game, first), news.Count - 1);
+                _awardUntil = _clock.Elapsed + TimeSpan.FromSeconds(8);
+            });
+        }
+    }
+
+    private void DrawAward(DrawingContext dc, Achievement a, Game icon, int more)
+    {
+        dc.PushOpacity(_awardShown);
+        dc.PushTransform(new TranslateTransform(0, (1 - _awardShown) * 40 * _k));
+        var b = Place(480, 748, 640, 84);
+        dc.DrawRoundedRectangle(PanelFill, new Pen(Focus, 1.5 * _k), b, 20 * _k, 20 * _k);
+        var at = new Rect(b.X + 16 * _k, b.Y + 15 * _k, 54 * _k, 54 * _k);
+        dc.PushClip(new RectangleGeometry(at, 10 * _k, 10 * _k));
+        dc.DrawRectangle(Focus, null, at);
+        if (Covers.Get(icon) is { } picture) dc.DrawImage(picture, at); else Icon(dc, CupIcon, at.X + at.Width / 2, at.Y + 13 * _k, 28 * _k, Fore);
+        dc.Pop();
+        var rest = more > 0 ? Layout($"{T("і ще", "and")} {more}{T("", " more")}", 16 * _k, Dim, Font, 0, 1) : null;
+        double room = b.Width - 118 * _k - (rest?.Width ?? 0);
+        Write(dc, a.Name, at.Right + 18 * _k, b.Y + 17 * _k, 20 * _k, Fore, Font, max: room);
+        Write(dc, $"{T("Нове досягнення", "New achievement")} · {a.Share}", at.Right + 18 * _k, b.Y + 46 * _k, 15 * _k, Dim, Font, max: room);
+        if (rest is not null) dc.DrawText(rest, new Point(b.Right - 24 * _k - rest.Width, b.Y + (b.Height - rest.Height) / 2));
+        dc.Pop(); dc.Pop();
     }
 
     private static DateTime? StartOf(int process)
@@ -1017,6 +1062,7 @@ internal sealed class Home
         if (_power is not null) _shownPower = _power;
         moving |= Ease.To(ref _powerShown, _power is null ? 0 : 1, dt, 18);
         moving |= Ease.To(ref _messageShown, _message is null ? 0 : 1, dt, 14);
+        moving |= Ease.To(ref _awardShown, _award is null || _message is not null ? 0 : 1, dt, 12);   // звичайне повідомлення стоїть на тому самому місці
         moving |= Ease.To(ref _splashShown, _splash is null ? 0 : 1, dt, 9);
         moving |= Ease.To(ref _saverShown, _saver ? 1 : 0, dt, _saver ? 2 : 12);
         _animating = moving || _message is not null || _splash is not null;   // поки щось запускається, крутиться кільце
@@ -1088,6 +1134,7 @@ internal sealed class Home
         Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Top.Hints);
         if (_powerShown > 0.01) DrawPower(dc);
         if (_messageShown > 0.01) DrawMessage(dc);
+        if (_awardShown > 0.01 && _awardDrawn is { } award) DrawAward(dc, award.First, award.Icon, award.More);
         if (_splashShown > 0.01 && _splashDrawn is { } starting) DrawSplash(dc, starting);
         if (_saverShown > 0.01) DrawSaver(dc);
     }

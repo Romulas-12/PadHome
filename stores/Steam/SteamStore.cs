@@ -7,7 +7,7 @@ using static PadHome.Lang;
 
 namespace PadHome;
 
-internal sealed class SteamStore : IQuietStore, ISearchStore
+internal sealed class SteamStore : IQuietStore, ISearchStore, IAchievementStore
 {
     public string Id => "steam";
     public string Name => "Steam";
@@ -114,6 +114,32 @@ internal sealed class SteamStore : IQuietStore, ISearchStore
             Installed = false, Price = price, Page = Page, FindCover = () => null,
             CoverAddresses = [.. f.Cover.Length > 0 ? new[] { f.Cover } : [], $"{SteamFound.Images}steam/apps/{f.Id}/library_600x900.jpg", $"{SteamFound.Images}steam/apps/{f.Id}/header.jpg"]
         };
+    }
+
+    // ---------- досягнення ----------
+
+    /// <summary>Відкритий перелік досягнень гри, збережений на диску.</summary>
+    public sealed class Listed { public DateTime At { get; set; } public string Body { get; set; } = ""; }
+
+    public async Task<List<Achievement>?> Achievements(string game)
+    {
+        if (Root is not { } root || Account(root) is not { } account) return null;
+        var file = Path.Combine(root, "appcache", "stats", $"UserGameStats_{account}_{game}.bin");
+        // Без файлу не знаємо, що отримано: краще нічого, ніж хибний нуль.
+        if (!File.Exists(file) || SteamAchievements.Got(await File.ReadAllBytesAsync(file)) is not { } got) return null;
+        string language = T("ukrainian", "english");
+        var kept = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PadHome", "achievements", $"steam-{game}-{language}.json");
+        var known = SafeFile.Read<Listed>(kept, Log.Write);
+        if (Artwork.Allowed && (known is null || DateTime.Now - known.At > TimeSpan.FromDays(7)))
+        {
+            try
+            {
+                var body = await Http.GetStringAsync($"{Api}/IPlayerService/GetGameAchievements/v1/?appid={game}&language={language}");
+                if (SteamAchievements.Parse(body, game, got) is not null) SafeFile.Write(kept, known = new Listed { At = DateTime.Now, Body = body });
+            }
+            catch (Exception ex) when (known is not null && ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException) { Log.Write($"Steam, досягнення {game}: {ex.GetType().Name}"); }
+        }
+        return known is null ? null : SteamAchievements.Parse(known.Body, game, got);
     }
 
     // ---------- без вікон Steam ----------
@@ -231,11 +257,11 @@ internal sealed class SteamStore : IQuietStore, ISearchStore
         CoverAddresses = [$"https://shared.steamstatic.com/store_item_assets/steam/apps/{game.Id}/library_600x900.jpg", $"https://shared.steamstatic.com/store_item_assets/steam/apps/{game.Id}/header.jpg"]
     };
 
-    /// <summary>Час гри з акаунта Steam, яким користується цей користувач Windows. Не ясно, чий він, тоді без нього.</summary>
-    private static Vdf Stats(string root)
+    /// <summary>Акаунт Steam, яким користується цей користувач Windows; null, якщо не ясно, чий він.</summary>
+    private static string? Account(string root)
     {
         var users = Path.Combine(root, "userdata");
-        if (!Directory.Exists(users)) return new Vdf();
+        if (!Directory.Exists(users)) return null;
         string? account = null;
         if (Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0) is int active and not 0) account = ((uint)active).ToString();
         else if (Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "AutoLoginUser", null) is string { Length: > 0 } login)
@@ -250,8 +276,14 @@ internal sealed class SteamStore : IQuietStore, ISearchStore
             var all = Directory.GetDirectories(users);
             if (all.Length == 1) account = Path.GetFileName(all[0]);
         }
-        if (account is null) return new Vdf();
-        var config = Path.Combine(users, account, "config", "localconfig.vdf");
+        return account;
+    }
+
+    /// <summary>Час гри з акаунта Steam.</summary>
+    private static Vdf Stats(string root)
+    {
+        if (Account(root) is not { } account) return new Vdf();
+        var config = Path.Combine(root, "userdata", account, "config", "localconfig.vdf");
         return File.Exists(config) ? Vdf.Parse(File.ReadAllText(config))["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"] : new Vdf();
     }
 

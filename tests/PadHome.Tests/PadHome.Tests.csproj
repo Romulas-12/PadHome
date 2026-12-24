@@ -18,6 +18,7 @@
     <Compile Include="..\..\src\PadHome\ModuleLogic.cs" />
     <Compile Include="..\..\src\PadHome\SafeFile.cs" />
     <Compile Include="..\..\src\PadHome\RunLogic.cs" />
+    <Compile Include="..\..\src\PadHome\AchievementLogic.cs" />
     <Compile Include="..\..\stores\Steam\SteamLogic.cs" />
     <Compile Include="..\..\stores\BattleNet\BattleNetLogic.cs" />
   </ItemGroup>
