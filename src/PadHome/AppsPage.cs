@@ -43,6 +43,18 @@ internal sealed class AppsPage : Page
 
     public override void Enter() { _tile = 0; _scroll = 0; _enter = 0; if (_apps.Count > 0) Load(); }
 
+    /// <summary>
+    /// Користувач повернувся на цей самий екран: поки його не було, могли щось встановити або видалити.
+    /// Windows додає програму до свого переліку із запізненням, тому за кілька секунд дивимося ще раз.
+    /// </summary>
+    public async void Refresh()
+    {
+        if (_apps.Count == 0) return;   // перше читання ще триває
+        Load();
+        await Task.Delay(5000);
+        Load();
+    }
+
     /// <summary>Щойно встановлені програми з'являються без перезапуску.</summary>
     private void Load()
     {
@@ -55,12 +67,24 @@ internal sealed class AppsPage : Page
                 var apps = Apps.Installed();
                 foreach (var a in apps) a.Icon = known.TryGetValue(a.Id, out var icon) ? icon : Apps.AppIcon(a.Id);
                 _icons = apps.Where(a => a.Icon is not null).ToDictionary(a => a.Id, a => a.Icon!);
-                dispatcher.BeginInvoke(() => { _apps = apps; Group(); _redraw(); });
+                dispatcher.BeginInvoke(() => Show(apps));
             }
             catch (Exception ex) { Log.Write($"Список програм: {ex.Message}"); }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
+    }
+
+    private void Show(List<AppInfo> apps)
+    {
+        if (_apps.Select(a => a.Id).SequenceEqual(apps.Select(a => a.Id))) { _apps = apps; Group(); return; }
+        // Вибраною лишається та сама програма, навіть якщо нова стала перед нею.
+        var chosen = Selected?.Id;
+        _apps = apps;
+        Group();
+        int same = _groups.SelectMany(g => g.Items).ToList().FindIndex(a => a.Id == chosen);
+        if (same >= 0) _tile = same;
+        _redraw();
     }
 
     public void Group()

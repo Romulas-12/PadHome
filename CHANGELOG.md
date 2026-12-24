@@ -2,6 +2,18 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.12
+
+### Українською
+- Коли під'єднуєте Discord, його вікно відкривається одразу, щоб увійти й підтвердити дозвіл. Раніше в режимі Xbox воно лишалося схованим
+- Розширення Discord більше не навантажує процесор, коли сам Discord закритий
+- Щойно встановлена програма з'являється в «Пуску», коли ви повертаєтеся на нього, без переходу на іншу вкладку
+
+### English
+- When you connect Discord, its window opens at once so that you can sign in and confirm. In Xbox mode it used to stay hidden
+- The Discord extension no longer loads the processor while Discord itself is closed
+- A newly installed app shows up in Start when you come back to it, without switching tabs
+
 ## 0.4.11
 
 ### Українською

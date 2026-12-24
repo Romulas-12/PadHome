@@ -126,7 +126,7 @@ internal sealed class Home
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); foreach (var id in _running.Keys) CheckAwards(id); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); foreach (var id in _running.Keys) CheckAwards(id); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_page == PageId.Apps) _apps.Refresh(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         // Без анімацій рухається лише тло, а йому досить 30 кадрів: тоді WPF не прокидається на кожен кадр екрана.
         var slow = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         slow.Tick += (_, e) => { if (!_everyFrame) OnFrame(null, e); };

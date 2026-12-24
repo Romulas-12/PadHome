@@ -81,7 +81,8 @@ internal sealed class DiscordExtra : IExtra
         _guild = _saved.Guild;
         _wake = new(0);
         var stop = _stop = new();
-        if (_saved.Autostart) Launch();
+        // Без дозволу у фоні нема чого робити, а згорнутий Discord без входу в режимі Xbox узагалі не видно.
+        if (_saved.Autostart && File.Exists(TokenFile)) Launch();
         Task.Run(() => Run(stop.Token));
     }
 
@@ -98,16 +99,23 @@ internal sealed class DiscordExtra : IExtra
     /// <summary>Відкриває Discord у фоні. Запущеного не чіпає: інакше він показав би своє вікно.</summary>
     private void Launch()
     {
-        using var me = Process.GetCurrentProcess();
-        var running = Process.GetProcessesByName("Discord");
-        bool here = running.Any(p => p.SessionId == me.SessionId);
-        foreach (var p in running) p.Dispose();
-        if (Client is not { } client || here) return;
+        if (Client is not { } client || Running()) return;
         var start = new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(client))!, "Update.exe")) { UseShellExecute = false };
         foreach (var a in new[] { "--processStart", "Discord.exe", "--process-start-args", "--start-minimized" }) start.ArgumentList.Add(a);
         try { using (Process.Start(start)) { } Log.Write("Discord: запускаю"); }
         catch (System.ComponentModel.Win32Exception ex) { Log.Write($"Discord не запустився: {ex.Message}"); }
     }
+
+    private static bool Running()
+    {
+        using var me = Process.GetCurrentProcess();
+        var all = Process.GetProcessesByName("Discord");
+        bool here = all.Any(p => p.SessionId == me.SessionId);
+        foreach (var p in all) p.Dispose();
+        return here;
+    }
+
+    private bool _silent;   // Discord запущено, але він не відповідає: найчастіше чекає на вхід
 
     private void Set(Stage stage, string? error = null)
     {
@@ -118,6 +126,7 @@ internal sealed class DiscordExtra : IExtra
     private async Task Run(CancellationToken stop)
     {
         string? told = null;
+        DateTime? silentSince = null;
         while (!stop.IsCancellationRequested)
         {
             int wait = 5;
@@ -131,7 +140,16 @@ internal sealed class DiscordExtra : IExtra
                 }
                 if (token is null && !Asked) { Set(Stage.SignedOut, _error); await _wake.WaitAsync(stop); continue; }
                 using var rpc = await DiscordRpc.Connect(DiscordAuth.Application);
-                if (rpc is null) { Set(token is null ? Stage.Connecting : Stage.NotRunning); wait = token is null ? 2 : 5; continue; }
+                if (rpc is null)
+                {
+                    // Звичайний запуск Discord триває кілька секунд: про вхід кажемо, лише коли він мовчить довше.
+                    silentSince = Running() ? silentSince ?? DateTime.UtcNow : null;
+                    bool silent = DateTime.UtcNow - silentSince > TimeSpan.FromSeconds(20);
+                    lock (_gate) _silent = silent;
+                    Set(token is null ? Stage.Connecting : Stage.NotRunning);
+                    await Wait(token is null ? 2 : 5, stop);   // саме тут: continue обминає паузу внизу
+                    continue;
+                }
                 if (token is null)
                 {
                     _askUntil = default;
@@ -139,6 +157,7 @@ internal sealed class DiscordExtra : IExtra
                     token = await DiscordAuth.Ask(rpc);
                     DiscordAuth.Write(TokenFile, token);
                     Log.Write("Discord: дозвіл отримано");
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => Native.BringToFront(Native.HomeWindow));   // Discord свою справу зробив
                 }
                 else if (token.Old)
                 {
@@ -151,6 +170,7 @@ internal sealed class DiscordExtra : IExtra
                 catch (DiscordException ex) when (ex.Code is 4009 or 4006) { throw new InvalidDataException(ex.Message); }
                 rpc.Event += OnEvent;
                 _rpc = rpc;
+                silentSince = null;
                 await Greet(rpc);
                 told = null;
                 Log.Write("Discord: під'єднано");
@@ -175,9 +195,12 @@ internal sealed class DiscordExtra : IExtra
             }
             finally
             {
-                _rpc = null;
-                lock (_gate) { _following.Clear(); _voice.Enter(null); }
-                Changed?.Invoke();
+                if (_rpc is not null)
+                {
+                    _rpc = null;
+                    lock (_gate) { _following.Clear(); _voice.Enter(null); }
+                    Changed?.Invoke();
+                }
             }
             if (_stage is Stage.Ready || (_stage == Stage.Connecting && !Asked)) Set(Stage.NotRunning);
             try { await Wait(wait, stop); } catch (OperationCanceledException) { return; }
@@ -507,7 +530,8 @@ internal sealed class DiscordExtra : IExtra
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write($"Discord, налаштування: {ex.Message}"); }
     }
 
-    private void SignIn() { Launch(); _askUntil = DateTime.UtcNow.AddSeconds(60); lock (_gate) _error = null; Set(Stage.Connecting); _wake.Release(); }
+    /// <summary>Вікно Discord потрібне одразу: у ньому входять в акаунт і підтверджують дозвіл. Часу стільки, щоб устигнути ввійти.</summary>
+    private void SignIn() { ShowClient(); _askUntil = DateTime.UtcNow.AddMinutes(5); lock (_gate) _error = null; Set(Stage.Connecting); _wake.Release(); }
 
     private void SignOut()
     {
@@ -554,6 +578,8 @@ internal sealed class DiscordExtra : IExtra
 
     private static ExtraView Told(string text, string glyph, params ExtraButton[] buttons) => new("Discord", null, [new("told", text) { Glyph = glyph }], buttons) { Start = buttons.FirstOrDefault()?.Id };
 
+    private ExtraButton Window => new("window", "\uE8A7", T("Показати Discord", "Show Discord"), T("Показати Discord", "Show Discord"), ShowClient);
+
     public ExtraView View
     {
         get
@@ -563,7 +589,9 @@ internal sealed class DiscordExtra : IExtra
                 switch (_stage)
                 {
                     case Stage.SignedOut: return Told(_error ?? T("Дозвольте PadHome керувати голосом", "Let PadHome control your voice chat"), "\uE72E", new ExtraButton("sign", "\uE8FA", T("Підключити", "Connect"), T("Підключити", "Connect"), SignIn));
-                    case Stage.Asking: return Told(T("Підтвердьте у вікні Discord", "Confirm in the Discord window"), "\uE8D7", new ExtraButton("window", "\uE8A7", T("Показати Discord", "Show Discord"), T("Показати", "Show"), ShowClient));
+                    case Stage.Asking: return Told(T("Підтвердьте у вікні Discord", "Confirm in the Discord window"), "\uE8D7", Window);
+                    case Stage.Connecting when Asked: return Told(T("Увійдіть у Discord", "Sign in to Discord"), "\uE77B", Window);
+                    case Stage.NotRunning when _silent: return Told(T("Discord не відповідає. Може, чекає на вхід", "Discord does not answer. It may need you to sign in"), "\uE77B", Window);
                     case Stage.Connecting or Stage.Off: return Told(T("З'єднуюся…", "Connecting…"), "\uE895");
                     case Stage.NotRunning: return Told(T("Discord не запущено", "Discord is not running"), "\uE783", new ExtraButton("launch", "\uE768", T("Запустити", "Start"), T("Запустити", "Start"), () => Launch()));
                 }
@@ -682,10 +710,12 @@ internal sealed class DiscordExtra : IExtra
             yield return stage switch
             {
                 Stage.SignedOut => new(name, error ?? T("Дозвіл підтверджують у вікні Discord, пароля PadHome не бачить", "You confirm in the Discord window; PadHome never sees the password"), SignIn, Button: T("Підключити", "Connect")),
-                Stage.Asking => new(name, T("Підтвердьте у вікні Discord", "Confirm in the Discord window"), null),
+                Stage.Asking => new(name, T("Підтвердьте у вікні Discord", "Confirm in the Discord window"), ShowClient, Button: T("Показати Discord", "Show Discord")),
+                Stage.Connecting when Asked => new(name, T("Увійдіть у Discord, далі PadHome під'єднається сама", "Sign in to Discord, then PadHome connects by itself"), ShowClient, Button: T("Показати Discord", "Show Discord")),
                 _ => new(name, stage switch { Stage.Ready => T("Підключено", "Connected"), Stage.NotRunning => T("Discord не запущено", "Discord is not running"), _ => T("З'єднуюся…", "Connecting…") }, SignOut, Button: T("Від'єднати", "Disconnect"))
             };
             if (stage == Stage.SignedOut) yield return new(T("Доступ поки обмежений", "Access is limited for now"), T("Доки Discord не схвалить PadHome, під'єднатися можуть лише запрошені", "Until Discord approves PadHome, only invited users can connect"), null);
+            if (stage == Stage.NotRunning && _silent) yield return new(T("Вікно Discord", "Discord window"), T("Discord не відповідає. Може, чекає на вхід", "Discord does not answer. It may need you to sign in"), ShowClient, Button: T("Показати Discord", "Show Discord"));
             yield return new(T("Відкривати Discord разом із PadHome", "Open Discord together with PadHome"), T("У фоні, без вікна", "In the background, without a window"), () => Flip(s => s.Autostart = !s.Autostart), () => _saved.Autostart);
             yield return new(T("Повідомлення поверх гри", "Messages over the game"), T("Те, про що сповіщає сам Discord", "Whatever Discord itself notifies about"), () => Flip(s => s.Notify = !s.Notify), () => _saved.Notify);
             if (_saved.Notify) yield return new(T("Показувати текст повідомлення", "Show the text of a message"), T("Інакше видно лише, хто написав", "Otherwise only who wrote is shown"), () => Flip(s => s.NotifyText = !s.NotifyText), () => _saved.NotifyText);
