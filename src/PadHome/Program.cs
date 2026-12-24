@@ -58,6 +58,7 @@ internal static class Program
         ]);
         _mouseHint = new Hint(() => [(T("Правий стик", "Right stick"), T("Курсор", "Cursor")), ("R2", T("Натиснути", "Click")), (T("Лівий стик", "Left stick"), T("Гортати", "Scroll")), ("△", T("Клавіатура", "Keyboard")), ("○", "Esc"), ("PS", Native.XboxModeActive == true ? T("Перемикач", "Switcher") : "PadHome")]);
         Native.HomeWindow = _home.Handle;
+        _home.Resized += height => Cursor.Speed = height * CursorSpeed;
         Batteries.Changed += () => _app.Dispatcher.BeginInvoke(CheckBatteries);
         var watch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };   // у грі заряд питаємо рідко
         watch.Tick += (_, _) => { if (Native.SessionOnScreen) Batteries.Refresh(); };
@@ -118,7 +119,8 @@ internal static class Program
         return Stores.NeedsCursor(window, path) || Extensions.HasCursor(path, Apps.WindowAppId(window));
     }
 
-    private static readonly StickCursor Cursor = new(SystemParameters.PrimaryScreenHeight * 1.4);
+    private const double CursorSpeed = 1.4;   // висот екрана за секунду
+    private static readonly StickCursor Cursor = new(SystemParameters.PrimaryScreenHeight * CursorSpeed);
     private static (IntPtr Window, bool Mouse) _front;
     private static bool _mouse;
     private static Hint _mouseHint = null!;

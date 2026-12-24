@@ -59,6 +59,7 @@ internal sealed class HomePage(double width, double height, double k, Action<Gam
 
     public override bool Modal => Sorting.IsOpen;
     public override void Exit() => Sorting.Close();
+    public override void Resize(double width, double height, double k) { base.Resize(width, height, k); _menu = null; }
     public override void Wheel(Point p, double by) { if (!Modal) base.Wheel(p, by); }
     public override void DrawOver(DrawingContext dc) => Sorting.Draw(dc, Hovered);
 

@@ -15,9 +15,11 @@ internal sealed record Hover(object Id, Rect Box, double Radius);
 /// <summary>Екран під рядком вкладок. Координати в одиницях макета 1600x900, помножених на K.</summary>
 internal abstract class Page(double width, double height, double k)
 {
-    protected double W { get; } = width;
-    protected double H { get; } = height;
-    protected double K { get; } = k;
+    protected double W { get; private set; } = width;
+    protected double H { get; private set; } = height;
+    protected double K { get; private set; } = k;
+    /// <summary>Екран став іншого розміру. Усе, що не рахується щокадру, треба порахувати тут знову.</summary>
+    public virtual void Resize(double width, double height, double k) { (W, H, K) = (width, height, k); Unwheel(); }
     protected static bool SideMenu => Themes.Current.SideMenu;
     protected static double Left => SideMenu ? 150 : 100;   // звідки починається вміст
     /// <summary>Рух за край екрана веде в меню, якщо воно саме з того боку.</summary>

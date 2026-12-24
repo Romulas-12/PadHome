@@ -74,6 +74,15 @@ internal sealed class AllGamesPage(double width, double height, double k, Action
         Filter();
     }
 
+    public override void Resize(double width, double height, double k)
+    {
+        base.Resize(width, height, k);
+        _menu = null;
+        int top = _top;
+        Filter(_items.ElementAtOrDefault(_index)?.Id);   // ширина кнопок магазинів залежить від розміру екрана
+        _top = Math.Min(top, Math.Max(Tops - 1, 0));
+    }
+
     private void Filter(string? keep = null)
     {
         var fits = GameSearch.Best([.. _all.Select(g => g.Name), .. _all.Select(g => g.Alias).Where(a => a.Length > 0)], _query);

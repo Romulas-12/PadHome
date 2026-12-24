@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.2
+
+### Українською
+- PadHome підлаштовується під новий розмір екрана без перезапуску: коли змінили роздільність або ввімкнули телевізор
+
+### English
+- PadHome fits a new screen size without a restart: after a change of resolution or when the TV is turned on
+
 ## 0.4.1
 
 ### Українською

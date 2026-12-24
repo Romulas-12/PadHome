@@ -20,7 +20,7 @@ internal sealed class Home
 
     private readonly Window _window;
     private readonly Surface _surface;
-    private readonly double _w, _h, _k;   // _k: одиниць екрана в одиниці макета 1600x900
+    private double _w, _h, _k;   // _k: одиниць екрана в одиниці макета 1600x900
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<PageId, Page> _pages;
     private readonly HomePage _home;
@@ -106,12 +106,13 @@ internal sealed class Home
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        _window.Activated += (_, _) => { Fit(); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         CompositionTarget.Rendering += OnFrame;
         var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tick.Tick += (_, _) =>
         {
             if (!_window.IsVisible) return;
+            if (InFront || _covering) Fit();   // гра може тимчасово змінити роздільність: за нею не женемося
             if (_xbox != (Native.XboxModeActive == true))
             {
                 // Під час входу Windows вмикає режим уже після нашого старту.
@@ -168,8 +169,42 @@ internal sealed class Home
 
     private void Restyle() { _installed = null; _epoch++; Lang.Use(Settings.Current.Language); Themes.Refresh(); Extensions.Refresh(); Paint.Use(Themes.Current); BuildMenu(); Load(); ApplyStyle(); _apps.Group(); _settings.Rebuild(); }
 
+    /// <summary>Екран став іншого розміру; висота в одиницях WPF.</summary>
+    public event Action<double>? Resized;
+    private bool _stubborn;   // Windows не дає вікну стати на весь екран: не змагаємося з нею щосекунди
+
+    /// <summary>Підлаштовується, коли змінили роздільність або ввімкнули інший екран.</summary>
+    private void Fit()
+    {
+        if (!Native.SessionOnScreen) return;   // у фонового користувача розмір буває випадковий
+        var (width, height) = Native.ScreenPixels;
+        Fit(width, height);
+    }
+
+    private void Fit(int width, int height)
+    {
+        if (width < 640 || height < 480) return;   // екрана зараз нема
+        double w = width / Paint.Scale, h = height / Paint.Scale;
+        bool same = Math.Abs(w - _w) < 1 && Math.Abs(h - _h) < 1;
+        if (same && (_stubborn || Native.Covers(Handle, width, height))) return;
+        if (!same)
+        {
+            Log.Write($"Екран: {_w:F0}x{_h:F0} -> {w:F0}x{h:F0}");
+            (_w, _h, _k, _clockWidth, _stubborn) = (w, h, Math.Min(w / 1600, h / 900), 0, false);
+            foreach (var page in _pages.Values) page.Resize(_w, _h, _k);
+            _confirm.Resize(_w, _h, _k);
+            ApplyStyle();
+            Resized?.Invoke(_h);
+        }
+        (_window.Left, _window.Top, _window.Width, _window.Height) = (0, 0, _w, _h);
+        Native.Stretch(Handle, width, height);
+        if (same) _stubborn = !Native.Covers(Handle, width, height);
+        Animate();
+    }
+
     public void Show()
     {
+        Fit();
         _window.Show();
         if (Native.GetForegroundWindow() != Handle) Native.BringToFront(Handle);
         Animate();

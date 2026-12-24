@@ -108,6 +108,13 @@ internal static class Native
     public static bool FillsScreen(IntPtr window) => ClientSize(window) is var (w, h) && w >= GetSystemMetrics(0) && h >= GetSystemMetrics(1);
     /// <summary>Частка ширини екрана, яку займає вікно.</summary>
     public static double WidthOnScreen(IntPtr window) => ClientSize(window).Width / Math.Max(GetSystemMetrics(0), 1);
+    /// <summary>Розмір головного екрана просто зараз; WPF запам'ятовує його й може відставати.</summary>
+    public static (int Width, int Height) ScreenPixels => (GetSystemMetrics(0), GetSystemMetrics(1));
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out ClientRect rect);
+    /// <summary>Чи лежить вікно точно на головному екрані такого розміру.</summary>
+    public static bool Covers(IntPtr window, int width, int height) => GetWindowRect(window, out var r) && Math.Abs(r.Left) < 3 && Math.Abs(r.Top) < 3 && Math.Abs(r.Right - width) < 3 && Math.Abs(r.Bottom - height) < 3;
+    /// <summary>Кладе вікно на головний екран, не міняючи порядку вікон і фокуса.</summary>
+    public static void Stretch(IntPtr window, int width, int height) => SetWindowPos(window, IntPtr.Zero, 0, 0, width, height, 0x4 | 0x10);
     public static bool IsShown(IntPtr window) => IsWindow(window) && IsWindowVisible(window) && !IsIconic(window);
     public static void Maximize(IntPtr window) => ShowWindow(window, 3);
 

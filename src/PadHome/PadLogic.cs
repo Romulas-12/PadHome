@@ -180,6 +180,8 @@ public sealed class StickCursor(double pixelsPerSecond)
 {
     private const double DeadZone = 0.12, WheelPerSecond = 1800;   // 120 одиниць це одна поділка коліщатка
     private const PadButtons Click = PadButtons.R2 | PadButtons.Cross;
+    /// <summary>Пікселів за секунду, коли стик відхилено повністю.</summary>
+    public double Speed { get; set; } = pixelsPerSecond;
     private PadButtons _previous;
     private TimeSpan _last;
     private double _x, _y, _wheel;
@@ -200,7 +202,7 @@ public sealed class StickCursor(double pixelsPerSecond)
         double raw = Math.Sqrt(sticks.RightX * sticks.RightX + sticks.RightY * sticks.RightY), length = Math.Min(raw, 1);
         if (length > DeadZone)
         {
-            double k = Math.Pow((length - DeadZone) / (1 - DeadZone), 2) / raw * pixelsPerSecond * dt;
+            double k = Math.Pow((length - DeadZone) / (1 - DeadZone), 2) / raw * Speed * dt;
             _x += sticks.RightX * k; _y += sticks.RightY * k;
         }
         double scroll = Math.Abs(sticks.LeftY);
