@@ -14,8 +14,6 @@ internal static class Updates
     private static readonly HttpClient Client = MakeClient();
     private static int _busy;
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterApplicationRestart(string? arguments, int flags);
-
     public static Version Current { get; } = typeof(Updates).Assembly.GetName().Version is { } v ? new(v.Major, v.Minor, v.Build) : new(0, 0, 0);
     /// <summary>Новіша за поточну.</summary>
     public static Release? Available { get; private set; }
@@ -75,17 +73,39 @@ internal static class Updates
             Status = Lang.T("Встановлюю, PadHome зараз перезапуститься…", "Installing, PadHome will restart now…");
             Changed?.Invoke();
             var folder = UpdateFiles.Unpack(archive, Root, release);
+            File.Delete(archive);   // далі нас закриють, і finally вже не спрацює
             Log.Write($"Оновлення: {Current} → {release.Version}");
-            _ = RegisterApplicationRestart(null, 0);   // Windows закриє нас і після заміни запустить нову версію
-            // Тих, хто працює менше хвилини, Windows не перезапускає.
-            var early = TimeSpan.FromSeconds(63) - (DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime);
-            if (early > TimeSpan.Zero) await Task.Delay(early);
+            RestartLater();
             var options = new RegisterPackageOptions { DeveloperMode = true, ForceAppShutdown = true };
             var result = await new PackageManager().RegisterPackageByUriAsync(new Uri(Path.Combine(folder, "AppxManifest.xml")), options);
             if (!result.IsRegistered) throw new InvalidOperationException($"{result.ExtendedErrorCode?.HResult:X8} {result.ErrorText}");
         }
         finally { try { File.Delete(archive); } catch (IOException) { } }
     });
+
+    /// <summary>
+    /// Під час заміни Windows закриває нас. У режимі Xbox вона сама одразу відкриває домашній застосунок знову, а на робочому столі
+    /// нову версію відкриває маленький помічник. Його створює служба Windows (WMI), а не ми: наші власні процеси закрили б разом з нами.
+    /// </summary>
+    private static void RestartLater()
+    {
+        if (Native.XboxModeActive == true) return;
+        try { StartOutside($"powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Sleep 3; explorer.exe 'shell:AppsFolder\\{Windows.ApplicationModel.Package.Current.Id.FamilyName}!App'\""); }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { Log.Write($"Перезапуск: {ex.Message}"); }   // тоді PadHome відкриє користувач
+    }
+
+    private static void StartOutside(string command)
+    {
+        dynamic wmi = Marshal.BindToMoniker(@"winmgmts:root\cimv2");
+        dynamic startup = wmi.Get("Win32_ProcessStartup").SpawnInstance_();
+        startup.Properties_.Item("ShowWindow").Value = 0;
+        dynamic process = wmi.Get("Win32_Process");
+        dynamic input = process.Methods_.Item("Create").InParameters.SpawnInstance_();
+        input.Properties_.Item("CommandLine").Value = command;
+        input.Properties_.Item("ProcessStartupInformation").Value = startup;
+        int result = process.ExecMethod_("Create", input).Properties_.Item("ReturnValue").Value;
+        if (result != 0) Log.Write($"Перезапуск: код {result}");
+    }
 
     /// <summary>Прибирає версії, до яких уже не повертатимуться.</summary>
     public static void Clean() => Task.Run(() =>

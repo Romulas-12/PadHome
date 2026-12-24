@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.2.2
+
+### Українською
+- PadHome перезапускається одразу після оновлення, без очікування
+
+### English
+- PadHome restarts right after an update, without waiting
+
 ## 0.2.1
 
 ### Українською

@@ -436,7 +436,8 @@ internal sealed class SettingsPage : Page
         bool on = Focused && _inside && i == _index;
         if (on) dc.DrawRoundedRectangle(Focus, null, b, Round(14), Round(14));
         else if (i < Rows.Length - 1) dc.DrawRectangle(Focus, null, new Rect(b.X + 16 * K, b.Bottom + 3 * K, b.Width - 32 * K, 1 * K));
-        var name = Layout(row.Name, 20 * K, Fore, Font, 520 * K, 1);
+        bool plain = row.Press is null && row.Level is null;   // рядок лише повідомляє: місце праворуч вільне
+        var name = Layout(row.Name, 20 * K, Fore, Font, plain ? b.Width - 36 * K : 520 * K, plain ? 2 : 1);
         var note = row.Note.Length > 0 ? Layout(row.Note, 15 * K, Dim, Font, (row.Value?.Invoke() is { Length: > 0 } || row.Button is not null ? 600 : 800) * K, 1) : null;
         double y = b.Y + (b.Height - name.Height - (note?.Height + 2 * K ?? 0)) / 2, right = b.Right - 20 * K, middle = b.Y + b.Height / 2;
         dc.DrawText(name, new Point(b.X + 18 * K, y));
