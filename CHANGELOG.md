@@ -2,6 +2,18 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.13
+
+### Українською
+- Досягнення, отримані під час гри, більше не губляться: PadHome перечитує їх, коли ви повертаєтеся до нього, відкриваєте їхній список або натискаєте «Оновити» в налаштуваннях магазину
+- Гра, вікно якої на мить зникло, наприклад під час перемикання на повний екран, більше не вважається закритою
+- Повідомлення про динамік і мікрофон геймпада з'являється, лише коли ви ним користуєтеся. Якщо геймпад просто лежить на кабелі, воно зачекає на перше натискання
+
+### English
+- Achievements unlocked while playing are no longer missed: PadHome reads them again when you come back to it, open their list or press Refresh in the settings of the store
+- A game whose window disappears for a moment, for example while it switches to full screen, no longer counts as closed
+- The message about the speaker and microphone of the controller appears only when you use it. If the controller just lies on its cable, the message waits for the first press
+
 ## 0.4.12
 
 ### Українською

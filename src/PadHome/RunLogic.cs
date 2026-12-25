@@ -7,6 +7,16 @@ public static class RunLogic
     public static string? Owner(string path, IEnumerable<(string Id, string Folder)> games) =>
         games.Where(g => g.Folder.Length > 3 && path.StartsWith(g.Folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)).OrderByDescending(g => g.Folder.Length).Select(g => g.Id).FirstOrDefault();
 
+    /// <summary>
+    /// Ігри, чиї вікна видно, і ті, чиє вікно зникло, а процес живе: перемикаючи повний екран, гра на мить лишається без вікна.
+    /// </summary>
+    public static Dictionary<string, T> Still<T>(IReadOnlyDictionary<string, T> before, IReadOnlyDictionary<string, T> seen, Func<string, T, bool> alive)
+    {
+        var now = new Dictionary<string, T>(seen);
+        foreach (var (id, run) in before) if (!now.ContainsKey(id) && alive(id, run)) now[id] = run;
+        return now;
+    }
+
     /// <summary>«Працює 1 год 12 хв».</summary>
     public static string Worked(TimeSpan time)
     {

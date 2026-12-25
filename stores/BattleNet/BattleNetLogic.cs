@@ -107,6 +107,14 @@ public static class BattleNetAccount
         return games;
     });
 
+    /// <summary>
+    /// Чи доступна акаунту встановлена гра. Classic і Forever це окремі продукти, але сайт показує їх усі як одну World of Warcraft.
+    /// </summary>
+    /// <param name="account">Коди ігор акаунта.</param>
+    /// <param name="product">Ідентифікатор встановленого продукту, як-от «wowf».</param>
+    public static bool Has(IReadOnlyCollection<string> account, string product, string? code) =>
+        (code is not null && account.Contains(code)) || (product.StartsWith("wow", StringComparison.OrdinalIgnoreCase) && account.Contains("WoW"));
+
     /// <summary>Номер гри це її код літерами: 5730135 = 0x576F57 = «WoW».</summary>
     public static string? Code(long title)
     {

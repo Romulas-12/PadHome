@@ -306,6 +306,42 @@ public static class DualSenseAudio
     public static int Level(double peak) => peak <= 0 ? 0 : (int)Math.Clamp((20 * Math.Log10(peak) + 60) / 60 * 100, 0, 100);
 }
 
+/// <summary>
+/// Коли сказати, що звук геймпада працює. На кабелі геймпад завжди видно й він безперервно шле звіти, навіть коли ним не користуються,
+/// тому ввімкненим вважаємо той, на якому щось натиснули: щойно або вперше після під'єднання.
+/// </summary>
+public sealed class PadNews
+{
+    private static readonly TimeSpan Recent = TimeSpan.FromSeconds(60);
+    private readonly object _gate = new();   // звук і кнопки читають різні потоки
+    private TimeSpan? _used;
+    private bool _waiting;
+
+    /// <summary>Звук готовий.</summary>
+    /// <returns>true: сказати зараз.</returns>
+    public bool Ready(TimeSpan now)
+    {
+        lock (_gate) return !(_waiting = _used is not { } used || now - used > Recent);
+    }
+
+    /// <summary>На геймпаді щось натиснули.</summary>
+    /// <param name="here">На екрані сеанс цього користувача.</param>
+    /// <returns>true: сказати зараз те, що чекало.</returns>
+    public bool Used(TimeSpan now, bool here)
+    {
+        lock (_gate)
+        {
+            _used = now;
+            if (!_waiting || !here) return false;
+            _waiting = false;
+            return true;
+        }
+    }
+
+    /// <summary>Геймпад від'єднали або звук вимкнули.</summary>
+    public void Gone() { lock (_gate) _waiting = false; }
+}
+
 /// <summary>Щойно під'єднаний геймпад Windows робить основним виходом. Повертає той, що був; вибраного користувачем пізніше не чіпає.</summary>
 public sealed class OutputGuard(string? keep)
 {

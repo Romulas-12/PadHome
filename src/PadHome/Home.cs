@@ -126,7 +126,7 @@ internal sealed class Home
             Animate();
         };
         _window.Closing += (_, e) => { if (!_window.Dispatcher.HasShutdownStarted) { e.Cancel = true; if (Native.XboxModeActive == true) Log.Write("Головний екран просять закрити: у режимі Xbox лишаємо"); else Hide(); } };   // домашній застосунок, що сховався, зникає зі списку вікон Windows
-        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); foreach (var id in _running.Keys) CheckAwards(id); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_page == PageId.Apps) _apps.Refresh(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
+        _window.Activated += (_, _) => { Fit(); Touch(); Scan(); foreach (var id in _running.Keys) CheckAwards(id); Achievements.Refresh(); if (!_covering && !_told) _message = null; if (_page == PageId.Settings) Restyle(); else Load(); if (_page == PageId.Apps) _apps.Refresh(); if (_shopping && _ask is null) { _shopping = false; Accounts.RefreshOld(TimeSpan.Zero); } _settings.Refresh(); Animate(); };   // за час гри могли з'явитися нові
         // Без анімацій рухається лише тло, а йому досить 30 кадрів: тоді WPF не прокидається на кожен кадр екрана.
         var slow = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
         slow.Tick += (_, e) => { if (!_everyFrame) OnFrame(null, e); };
@@ -359,7 +359,11 @@ internal sealed class Home
 
     private async void Play(Game game)
     {
-        if (game.Running is { } running) { Native.BringToFront(running.Window); return; }
+        if (game.Running is { } running)
+        {
+            if (!Native.BringToFront(running.Window) && !Native.IsWindow(running.Window)) Tell($"{game.Name}: {T("гра працює, але її вікна не видно", "the game is running, but its window is gone")}", 6);
+            return;
+        }
         if (game.Addable) { Add(game); return; }
         if (game.Price is { Ready: false })
         {
@@ -463,6 +467,7 @@ internal sealed class Home
                 if (window == Handle || Native.ProcessPath(process) is not { } path || RunLogic.Owner(path, folders) is not { } id || now.ContainsKey(id)) continue;
                 now[id] = _running.TryGetValue(id, out var known) && known.Process == process ? known with { Window = window } : new(window, process, StartOf(process));
             }
+        now = RunLogic.Still(_running, now, (id, run) => Native.Alive(run.Process) && Native.ProcessPath(run.Process) is { } path && RunLogic.Owner(path, folders) == id);
         if (now.Count == _running.Count && now.All(r => _running.TryGetValue(r.Key, out var known) && known == r.Value)) return;
         var started = now.Keys.Except(_running.Keys).ToList();
         // Що отримано до початку гри, треба знати заздалегідь: інакше не видно, що нового.
@@ -526,7 +531,8 @@ internal sealed class Home
     {
         if (!_running.TryGetValue(game.Id, out var run)) return;
         Log.Write($"Закриваю: {game.Id}");
-        if (!Native.Close(run.Window)) { Tell($"{game.Name}: {T("Windows не дозволяє закрити цю гру звідси", "Windows does not let PadHome close this game")}", 6); return; }
+        // Коли вікна вже нема, просити нікого: зачекаємо й запропонуємо закрити примусово.
+        if (!Native.Close(run.Window) && Native.IsWindow(run.Window)) { Tell($"{game.Name}: {T("Windows не дозволяє закрити цю гру звідси", "Windows does not let PadHome close this game")}", 6); return; }
         _closing = (game.Id, game.Name, run.Process, _clock.Elapsed + TimeSpan.FromSeconds(15));
         Ready(_disk);
     }

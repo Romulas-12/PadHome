@@ -162,6 +162,7 @@ internal static class Native
     public static bool IsMinimized(IntPtr window) => IsIconic(window);
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll")] private static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint code);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, char[] name, ref int size);
 
     /// <summary>Шлях до програми; працює і для тих, що запущені від імені адміністратора.</summary>
@@ -171,6 +172,13 @@ internal static class Native
         var name = new char[1024];
         int size = name.Length;
         return !process.IsInvalid && QueryFullProcessImageNameW(process, 0, name, ref size) ? new string(name, 0, size) : null;
+    }
+
+    /// <summary>Чи процес іще працює. Самого шляху мало: завершений процес лишається в системі, доки його хтось тримає, наприклад Steam.</summary>
+    public static bool Alive(int id)
+    {
+        using var process = OpenProcess(0x1000, false, id);
+        return !process.IsInvalid && GetExitCodeProcess(process, out uint code) && code == 259;   // STILL_ACTIVE
     }
 
     public static string? WindowPath(IntPtr window) { GetWindowThreadProcessId(window, out int id); return ProcessPath(id); }

@@ -18,7 +18,7 @@ internal sealed class AchievementsPage(double width, double height, double k) : 
     private double _scroll;
     private readonly Glide _outline = new();
 
-    public void Open(Game game) { _game = game; (_filter, _top, _index, _onTop, _scroll) = (0, 0, 0, false, 0); Read(); }
+    public void Open(Game game) { _game = game; (_filter, _top, _index, _onTop, _scroll) = (0, 0, 0, false, 0); Read(); Achievements.Read(game); }
 
     /// <summary>Список міг оновитися після гри.</summary>
     public void Read()

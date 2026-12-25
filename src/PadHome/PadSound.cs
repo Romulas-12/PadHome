@@ -12,6 +12,7 @@ internal static class PadSound
     private static readonly TimeSpan Pause = TimeSpan.FromSeconds(2), Fresh = TimeSpan.FromSeconds(15), Settle = TimeSpan.FromSeconds(6);
 
     private static readonly SemaphoreSlim Now = new(0, 1);
+    private static readonly PadNews News = new();
     private static OutputGuard _guard = new(null);
     private static string? _path;
     private static long _arrived, _ticked;
@@ -27,7 +28,7 @@ internal static class PadSound
 
     /// <summary>Не з потоку інтерфейсу.</summary>
     public static event Action? Changed;
-    /// <summary>Геймпад під'єднали кабелем, і звук готовий. Під час запуску PadHome не повідомляє.</summary>
+    /// <summary>Геймпад під'єднали кабелем, звук готовий і геймпадом користуються. Під час запуску PadHome не повідомляє.</summary>
     public static event Action? Ready;
     /// <summary>Запам'ятати вихід звуку. Не з потоку інтерфейсу.</summary>
     public static event Action<string>? Keep;
@@ -57,6 +58,9 @@ internal static class PadSound
     /// <summary>Геймпад щойно з'явився на кабелі. Швидке перепід'єднання інакше можна й не помітити.</summary>
     public static void Plugged() { _plugged = true; Wake(); }
 
+    /// <summary>На геймпаді щось натиснули. З потоку геймпада.</summary>
+    public static void Used(bool here) { if (News.Used(TimeSpan.FromMilliseconds(Environment.TickCount64), here)) Ready?.Invoke(); }
+
     /// <summary>Надіслати команду ще раз: гра чи Steam могли перемкнути звук геймпада.</summary>
     public static void Again() { _again = true; Wake(); }
 
@@ -79,6 +83,7 @@ internal static class PadSound
         bool on = Settings.Current.PadSound, plugged = _plugged, again = _again;
         _plugged = _again = false;
         if (output is null) _path = null;
+        if (output is null || !on) News.Gone();
         if (on && output is not null && (!_worked || slept || Output is null))
         {
             _arrived = now; _drops = 0; _told = first;
@@ -100,7 +105,7 @@ internal static class PadSound
         bool changed = (output, headphones, muted, on) != (Output, Headphones, MicMuted, _worked);
         (Output, Headphones, MicMuted, _worked) = (output, headphones, muted, on);
         if (changed) Changed?.Invoke();
-        if (on && sent && !_told) { _told = true; Log.Write($"Звук геймпада працює{(headphones ? ", навушники" : "")}"); Ready?.Invoke(); }
+        if (on && sent && !_told) { _told = true; Log.Write($"Звук геймпада працює{(headphones ? ", навушники" : "")}"); if (News.Ready(TimeSpan.FromMilliseconds(now))) Ready?.Invoke(); }
     }
 
     /// <summary>Шукає канал USB і від'єднує той самий геймпад від Bluetooth. Кілька спроб на одне під'єднання: наполягати далі марно.</summary>

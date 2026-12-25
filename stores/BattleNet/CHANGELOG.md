@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of the module release.
 
+## 1.1.2
+
+### Українською
+- Встановлені World of Warcraft Forever і Classic більше не ховаються від користувача, на акаунті якого є World of Warcraft
+
+### English
+- Installed World of Warcraft Forever and Classic are no longer hidden from a user whose account has World of Warcraft
+
 ## 1.1.1
 
 ### Українською

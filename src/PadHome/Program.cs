@@ -162,7 +162,9 @@ internal static class Program
     private static void OnPadState(PadButtons buttons, PadSticks sticks, TimeSpan time)
     {
         bool here = Native.SessionOnScreen;
-        if (here && (buttons != PadButtons.None || Math.Abs(sticks.RightX) > 0.4 || Math.Abs(sticks.RightY) > 0.4)) _home.Touch();
+        bool used = buttons != PadButtons.None || Math.Abs(sticks.RightX) > 0.4 || Math.Abs(sticks.RightY) > 0.4;
+        if (used) PadSound.Used(here);
+        if (here && used) _home.Touch();
         var send = SystemKeys.Update(buttons, time, () => here && Native.SystemUiInFront());
         if (send.Count > 0) Native.Press([.. send]);
         if (here) MoveCursor(buttons, sticks, time); else MoveCursor(PadButtons.None, default, time);

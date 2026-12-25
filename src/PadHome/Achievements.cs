@@ -7,7 +7,7 @@ namespace PadHome;
 internal static class Achievements
 {
     private static readonly TimeSpan Again = TimeSpan.FromMinutes(5);
-    private static readonly Dictionary<string, (List<Achievement>? List, DateTime At)> Known = [];
+    private static readonly Dictionary<string, (Game Game, List<Achievement>? List, DateTime At)> Known = [];
     private static readonly HashSet<string> Busy = [];
 
     public static event Action? Changed;
@@ -24,6 +24,9 @@ internal static class Achievements
     /// <summary>Мова могла змінитися.</summary>
     public static void Forget() => Known.Clear();
 
+    /// <summary>Перечитує все, що вже показували: гру могли закрити непомітно для нас або грати на іншому ПК.</summary>
+    public static void Refresh() { foreach (var (game, _, _) in Known.Values.ToList()) Read(game); }
+
     /// <param name="fresh">Що з'явилося відтоді, як читали востаннє.</param>
     public static async void Read(Game game, Action<List<Achievement>>? fresh = null)
     {
@@ -36,7 +39,7 @@ internal static class Achievements
         finally { Busy.Remove(game.Id); }
         var before = Known.GetValueOrDefault(game.Id).List;
         if (failed && before is not null) return;   // лишається те, що знали
-        Known[game.Id] = (list is { Count: > 0 } ? Achievement.Sorted(list) : null, DateTime.Now);
+        Known[game.Id] = (game, list is { Count: > 0 } ? Achievement.Sorted(list) : null, DateTime.Now);
         if (before is not null && list is not null && Achievement.Fresh(before, list) is { Count: > 0 } news) fresh?.Invoke(news);
         Changed?.Invoke();
     }

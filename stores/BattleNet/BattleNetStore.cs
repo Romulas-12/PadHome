@@ -149,6 +149,8 @@ internal sealed class BattleNetStore : IAccountStore
         var client = Find(products);
         var remover = Path.Combine(Agent, Uninstaller);
         var played = Played();
+        // Перелік на диску, а не Accounts.Of: ігри читає фоновий потік. Після завершення входу він лишається.
+        var account = SafeFile.Peek<Accounts.State>(Path.Combine(Accounts.Folder(this), "games.json"), Log.Write)?.Games.Select(g => g.Id).ToList() ?? [];
         var result = new List<Game>();
         foreach (var p in products.Where(p => p.Ready && !Service.Contains(p.Code) && Directory.Exists(p.Path)))
         {
@@ -160,7 +162,7 @@ internal sealed class BattleNetStore : IAccountStore
             if (launch is null) continue;
             result.Add(new Game($"{Id}:{p.Uid}", Title(p), Name, launch)
             {
-                Own = played.Contains(p.Uid),
+                Own = played.Contains(p.Uid) || BattleNetAccount.Has(account, p.Uid, known.Code),
                 Icon = exe is null ? null : Apps.FileIcon(exe), Folder = Path.GetFullPath(Path.Combine(p.Path, p.Subfolder)).TrimEnd('\\'),
                 CoverHasName = Named(known.Code), FindCover = () => null, CoverAddresses = CoverOf(known.Code),
                 Page = client is null ? null : () => ShowPage(client, p.Uid),

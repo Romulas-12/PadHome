@@ -195,7 +195,7 @@ internal sealed class SettingsPage : Page
         yield return new(state.Expired ? T("Забути акаунт", "Forget the account") : name, state.Expired ? T("Стерти список ігор із цього ПК", "Erase the list of games from this PC") : T("Ви ввійшли", "You are signed in"), Press: () => Accounts.SignOut(store), Button: () => T("Вийти", "Sign out"));
         foreach (var option in store.Options) yield return new(option.Name, option.Note, Press: () => Accounts.Toggle(store, option), On: () => Accounts.IsOn(store, option));
         yield return new(T("Список ігор", "List of games"), state.Busy ? T("Читаю…", "Reading…") : state.Error.Length > 0 ? state.Error : date.Length > 0 ? $"{T("Оновлено", "Updated")} {date}" : "",
-            Press: state.Busy ? null : () => Accounts.Refresh(store), Button: state.Busy ? null : () => T("Оновити", "Refresh"));
+            Press: state.Busy ? null : () => { Accounts.Refresh(store); Achievements.Refresh(); }, Button: state.Busy ? null : () => T("Оновити", "Refresh"));
     }
 
     private void OpenTheme(ThemeSpec theme)

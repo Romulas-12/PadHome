@@ -334,6 +334,10 @@ Check("saved order survives, rubbish does not", Enum.GetValues<GameOrder>().All(
 (string, string)[] places = [("wow", @"C:\Games\WoW"), ("classic", @"C:\Games\WoW\_classic_"), ("anno", @"D:\Steam\common\Anno"), ("none", "")];
 Check("running game by its folder", RunLogic.Owner(@"c:\games\wow\_retail_\Wow.exe", places) == "wow" && RunLogic.Owner(@"C:\Games\WoW\_classic_\WowClassic.exe", places) == "classic" && RunLogic.Owner(@"D:\Steam\common\Anno\bin\anno.exe", places) == "anno");
 Check("a folder with a similar name is not the game", RunLogic.Owner(@"D:\Steam\common\Anno 1800\anno.exe", places) is null && RunLogic.Owner(@"C:\Windows\explorer.exe", places) is null);
+var ran = new Dictionary<string, int> { ["a"] = 1, ["b"] = 2, ["c"] = 3 };
+var still = RunLogic.Still(ran, new Dictionary<string, int> { ["c"] = 4, ["d"] = 5 }, (_, process) => process != 2);
+Check("a game without a window runs while its process does", still.Count == 3 && still["a"] == 1 && !still.ContainsKey("b"));
+Check("a new window of the game wins over the old process", still["c"] == 4 && still["d"] == 5);
 Lang.Use("uk");
 Check("how long a game runs", RunLogic.Worked(TimeSpan.FromSeconds(40)) == "Щойно запущено" && RunLogic.Worked(TimeSpan.FromMinutes(72)) == "Працює 1 год 12 хв" && RunLogic.Worked(TimeSpan.FromMinutes(120)) == "Працює 2 год" && RunLogic.Worked(TimeSpan.FromMinutes(5)) == "Працює 5 хв");
 Check("install folder of a steam game", SteamApp.Parse("\"AppState\" { \"appid\" \"10\" \"name\" \"A\" \"StateFlags\" \"4\" \"installdir\" \"A Game\" }") is { Folder: "A Game", Ready: true });
@@ -447,6 +451,8 @@ Check("added back: stop waiting", LibraryRules.Settle(left, [], here, out _).Cou
 Check("library survives the file", System.Text.Json.JsonSerializer.Deserialize<Library>(System.Text.Json.JsonSerializer.Serialize(moving)) is { } copied && copied.Games.SetEquals(moving.Games) && copied.Moved.SetEquals(moving.Moved));
 var owned42 = SteamApp.Parse("\"AppState\" { \"appid\" \"42\" \"name\" \"A\" \"StateFlags\" \"4\" \"LastOwner\" \"76561197960265733\" }")!;
 Check("steam owner", owned42.Of("5") && !owned42.Of("6") && !owned42.Of(null) && !SteamApp.Parse(Acf("42", "4"))!.Of("0"));
+Check("battle.net: WoW on the account covers its other versions", BattleNetAccount.Has(["WoW", "Pro"], "wowf", "WoWF") && BattleNetAccount.Has(["WoW"], "wow_classic_era", null) && BattleNetAccount.Has(["WoW", "Pro"], "prometheus", "Pro"));
+Check("battle.net: a game not on the account is not mine", !BattleNetAccount.Has(["Pro"], "wowf", "WoWF") && !BattleNetAccount.Has(["WoW"], "fenris", "Fen") && !BattleNetAccount.Has([], "wow", "WoW") && !BattleNetAccount.Has(["WoW"], "other", null));
 Check("battle.net played games", BattleNetConfig.Played("""{"Games":{"battle_net":{"ServerUid":"1"},"wowf":{"ServerUid":"","LastPlayed":"1766580000"},"pro":{"LastPlayed":"0"}}}""").SetEquals(["wowf"])
     && BattleNetConfig.Played("[]").Count == 0 && BattleNetConfig.Played("{").Count == 0);
 
@@ -515,6 +521,11 @@ Check("pad address", DualSenseAudio.Address([9, 0xF6, 0xE5, 0xD4, 0xC3, 0xB2, 0x
 var hum = Enumerable.Range(0, 4800).Select(i => (float)(0.2 * Math.Sin(2 * Math.PI * 1000 * i / 48000))).ToArray();
 Check("tone heard", Math.Abs(DualSenseAudio.Tone(hum, 1000, 48000) - 0.2) < 0.001 && DualSenseAudio.Tone(hum, 1500, 48000) < 0.001 && DualSenseAudio.Tone([], 1000, 48000) == 0);
 Check("voice level", DualSenseAudio.Level(0) == 0 && DualSenseAudio.Level(1) == 100 && DualSenseAudio.Level(0.0001) == 0 && DualSenseAudio.Level(0.0316) is >= 49 and <= 51);
+var idle = new PadNews(); var held = new PadNews(); held.Used(Sec(100), true);
+Check("pad message waits for the first press", !idle.Ready(Sec(5)) && !idle.Used(Sec(6), false) && idle.Used(Sec(7), true) && !idle.Used(Sec(8), true));
+Check("pad message at once while the pad is used", held.Ready(Sec(130)) && !held.Used(Sec(131), true) && !held.Ready(Sec(300)));
+held.Gone();
+Check("pad message is dropped with the cable", !held.Used(Sec(301), true));
 var guard = new OutputGuard(null); string[] both = ["tv", "pad"];
 Check("output unknown: leave it", guard.Update("pad", "pad", both, true) is null);
 Check("output elsewhere: remember", guard.Update("tv", "pad", both, true) is null && guard.Keep == "tv");
