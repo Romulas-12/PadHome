@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.14
+
+### Українською
+- Кілька DualSense одночасно: PadHome слухає той, на якому щось натиснули. Раніше він читав лише перший знайдений, тож геймпад, що лежав на кабелі біля ПК, заважав користуватися іншим, зокрема під час гри через стрім
+
+### English
+- Several DualSense controllers at once: PadHome listens to the one you press. It used to read only the first one it found, so a controller lying on its cable by the PC blocked another one, for example while streaming
+
 ## 0.4.13
 
 ### Українською

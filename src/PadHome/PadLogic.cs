@@ -197,6 +197,44 @@ public readonly record struct PadSticks(double LeftY, double RightX, double Righ
     }
 }
 
+/// <summary>
+/// Який із кількох геймпадів слухати: перший, а далі той, на якому щось натиснули. Поки на активному щось тримають, інший його не перебиває:
+/// інакше той самий геймпад, видний і через кабель, і через Bluetooth, натискав би двічі. Затиснуте без змін довше за Stuck не рахуємо:
+/// геймпад може просто лежати кнопкою вниз.
+/// </summary>
+public sealed class PadChoice<T> where T : class
+{
+    private static readonly TimeSpan Stuck = TimeSpan.FromSeconds(2);
+    private const double StickUsed = 0.4;
+    private readonly Dictionary<T, (PadButtons Buttons, bool Stick, TimeSpan Changed)> _pads = [];
+
+    public T? Active { get; private set; }
+
+    /// <returns>true, якщо цей геймпад щойно став активним.</returns>
+    public bool Report(T pad, PadButtons buttons, PadSticks sticks, TimeSpan time)
+    {
+        bool stick = Math.Abs(sticks.RightX) > StickUsed || Math.Abs(sticks.RightY) > StickUsed;
+        bool known = _pads.TryGetValue(pad, out var was);
+        // Те, що було затиснуто ще до під'єднання, натисканням не вважаємо.
+        bool pressed = known && ((buttons & ~was.Buttons) != 0 || (stick && !was.Stick));
+        if (!known || (buttons, stick) != (was.Buttons, was.Stick)) _pads[pad] = (buttons, stick, time);
+        if (Active == pad || (Active is not null && (!pressed || Busy(time)))) return false;
+        Active = pad;
+        return true;
+    }
+
+    /// <returns>true, якщо від'єднали активний.</returns>
+    public bool Gone(T pad)
+    {
+        _pads.Remove(pad);
+        if (Active != pad) return false;
+        Active = null;
+        return true;
+    }
+
+    private bool Busy(TimeSpan time) => Active is { } pad && _pads[pad] is var p && (p.Buttons != PadButtons.None || p.Stick) && time - p.Changed < Stuck;
+}
+
 /// <param name="Left">true: натиснути ліву кнопку миші, false: відпустити.</param>
 public readonly record struct CursorStep(int X, int Y, int Wheel, bool? Left, bool Escape, bool Keyboard);
 

@@ -61,6 +61,25 @@ Check("disconnect while held is not a press", Run(reset, (None, 5000), (None, 60
 Check("menu direction repeats while held", Run(New(), (PadButtons.Down, 0), (PadButtons.Down, 440), (PadButtons.Down, 451), (PadButtons.Down, 500), (PadButtons.Down, 572), (None, 600)) == "Down,Down,Down");
 Check("menu accept does not repeat", Run(New(), (PadButtons.Cross, 0), (PadButtons.Cross, 900), (None, 1000)) == "Accept");
 
+// Кілька геймпадів: після кожного звіту, хто активний
+static string Pads(params (string Pad, PadButtons Buttons, double Stick, int Ms)[] steps)
+{
+    var c = new PadChoice<string>();
+    return string.Join("", steps.Select(s => { c.Report(s.Pad, s.Buttons, new(0, s.Stick, 0), Ms(s.Ms)); return c.Active; }));
+}
+Check("first pad is active, an idle one does not take over", Pads(("a", None, 0, 0), ("b", None, 0, 1), ("a", None, 0, 2)) == "aaa");
+Check("a press takes over and stays", Pads(("a", None, 0, 0), ("b", None, 0, 1), ("b", Ps, 0, 2), ("a", None, 0, 3), ("b", None, 0, 4)) == "aabbb");
+Check("the stick takes over", Pads(("a", None, 0, 0), ("b", None, 0, 1), ("b", None, 0.2, 2), ("b", None, 0.9, 3)) == "aaab");
+Check("held before connecting is not a press", Pads(("a", None, 0, 0), ("b", Ps, 0, 1), ("b", Ps, 0, 2)) == "aaa");
+Check("one pad seen twice does not press twice", Pads(("a", None, 0, 0), ("b", None, 0, 1), ("a", Ps, 0, 2), ("b", Ps, 0, 3), ("a", None, 0, 90), ("b", None, 0, 91)) == "aaaaaa");
+Check("a stuck button does not keep the pad active", Pads(("a", Ps, 0, 0), ("b", None, 0, 1), ("b", Ps, 0, 1900), ("b", None, 0, 1950), ("b", Ps, 0, 2100)) == "aaaab");
+var pads = new PadChoice<string>();
+Check("becoming active is reported once", pads.Report("a", None, default, Ms(0)) && !pads.Report("a", Ps, default, Ms(1)));
+pads.Report("b", None, default, Ms(2));
+Check("another pad leaving changes nothing", !pads.Gone("b") && pads.Active == "a");
+pads.Report("b", None, default, Ms(3));
+Check("the other pad replaces a disconnected one", pads.Gone("a") && pads.Active is null && pads.Report("b", None, default, Ms(4)) && pads.Active == "b");
+
 var grid = new TileGrid([3, 9], 4);   // закріплені: 1 ряд; усі: 3 ряди по 4, 4, 1
 Check("tiles fill rows left to right", grid.Place(0) == (0, 0, 0) && grid.Place(2) == (0, 2, 0) && grid.Place(3) == (1, 0, 1) && grid.Place(11) == (1, 0, 3));
 Check("right stops at the end of a row", grid.Go(2, Move.Right) == 2 && grid.Go(6, Move.Right) == 6 && grid.Go(3, Move.Right) == 4);
