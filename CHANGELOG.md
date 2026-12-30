@@ -2,6 +2,14 @@
 
 The section of a version becomes the text of its release, and PadHome shows it before updating.
 
+## 0.4.15
+
+### Українською
+- Підказки клавіш унизу екрана натискаються мишею й роблять те саме, що підписана клавіша. Підказка під курсором підсвічується, а рамка показує, чого вона стосується
+
+### English
+- The key hints at the bottom of the screen can be clicked with the mouse and do the same as the key they name. The hint under the cursor lights up, and an outline shows what it applies to
+
 ## 0.4.14
 
 ### Українською
