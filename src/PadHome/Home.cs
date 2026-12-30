@@ -49,6 +49,8 @@ internal sealed class Home
     private bool _inMenu;
     private Hover? _over;                // кнопка екрана під мишею
     private Point? _mouse;
+    private List<HintBox> _hints = [];   // підказки внизу, як їх намальовано востаннє
+    private HintBox? _hint;              // та, що під мишею
     private int _item, _hover = -1;   // _hover: пункт під мишею
     private double _drift;               // час рухомого тла: стоїть, поки вікно не активне
     private TimeSpan _drawn;
@@ -112,7 +114,7 @@ internal sealed class Home
         Covers.Changed += () => _window.Dispatcher.BeginInvoke(() => _surface.InvalidateVisual());
         Input.Changed += () => _window.Dispatcher.BeginInvoke(Animate);
         _window.MouseMove += (_, e) => Point(e.GetPosition(_surface));
-        _window.MouseLeave += (_, _) => { _hover = -1; _over = null; Current.Hovered = null; _surface.InvalidateVisual(); };
+        _window.MouseLeave += (_, _) => { _hover = -1; _over = null; _mouse = null; (_hint, Input.OnHint) = (null, false); Current.Hovered = null; _surface.InvalidateVisual(); };
         _window.MouseLeftButtonUp += (_, e) => Click(e.GetPosition(_surface));
         // Права й бокова кнопки миші: на крок назад.
         _window.MouseDown += (_, e) => { if (e.ChangedButton is System.Windows.Input.MouseButton.Right or System.Windows.Input.MouseButton.XButton1) { e.Handled = true; Input.Use(Device.Mouse); Do(PadEvent.Back); } };
@@ -688,7 +690,8 @@ internal sealed class Home
         dc.DrawRoundedRectangle(Pale, null, bar, bar.Height / 2, bar.Height / 2);
         double part = 0.5 - 0.5 * Math.Cos(_clock.Elapsed.TotalSeconds * 1.8);
         dc.DrawRoundedRectangle(White, null, new Rect(bar.X + part * bar.Width * 0.68, bar.Y, bar.Width * 0.32, bar.Height), bar.Height / 2, bar.Height / 2);
-        Hints(dc, left, _h - 36 * _k, false, ("○", T("До бібліотеки", "To the library")));
+        var hints = Hints(dc, left, _h - 36 * _k, false, ("○", T("До бібліотеки", "To the library")));
+        if (_splash is not null) { _hints = hints; LightHint(dc); }
         dc.Pop();
     }
 
@@ -1051,7 +1054,21 @@ internal sealed class Home
         if (!Input.Moved(ref _mouse, p)) return;   // WPF повторює подію й тоді, коли змінився лише екран під нерухомою мишею
         Input.Use(Device.Mouse);
         Touch();
-        if (Wake() || !Free) return;
+        if (Wake()) return;
+        var hint = HintAt(p);
+        if (hint?.Button != _hint?.Button || hint?.Part != _hint?.Part)
+        {
+            if (hint is not null) Sounds.Move();
+            (_hint, Input.OnHint) = (hint, hint is not null);
+            Animate();
+        }
+        if (!Free) return;
+        if (hint is not null)
+        {
+            (_hover, _over) = (-1, null);
+            (Current.Hovered, _confirm.Hovered, _extra.Hovered) = (null, null, null);
+            return;
+        }
         if (_power is not null)
         {
             int at = Array.FindIndex([.. Enumerable.Range(0, _power.Length)], i => PowerBox(i).Contains(p));
@@ -1074,6 +1091,43 @@ internal sealed class Home
         Current.Hovered = _confirm.IsOpen ? null : over?.Id;
         _confirm.Hovered = _confirm.IsOpen ? over?.Id : null;
         if (moved) _surface.InvalidateVisual();
+    }
+
+    // ---------- підказки внизу, натиснуті мишею ----------
+
+    private HintBox? HintAt(Point p)
+    {
+        if (_intro is not null) return null;
+        if (_power is not null && Enumerable.Range(0, _power.Length).Any(i => PowerBox(i).Contains(p))) return null;   // меню живлення може стояти поверх підказок
+        return _hints.Find(h => h.Box.Contains(p));
+    }
+
+    /// <summary>Робить те саме, що й підписана клавіша.</summary>
+    private void Press(HintBox hint)
+    {
+        bool first = hint.Part == HintPart.First;
+        switch (hint.Button)
+        {
+            case "✕": Do(PadEvent.Accept); break;
+            case "○": Do(PadEvent.Back); break;
+            case "□": Do(PadEvent.Close); break;
+            case "△": Do(PadEvent.More); break;
+            case "◂ ▸": Do(first ? PadEvent.Left : PadEvent.Right); break;
+            case "L1 R1":
+                // Слово «Вкладки» веде на ту з двох, де нас зараз нема.
+                if (hint.Part == HintPart.Whole && !_extra.IsOpen) first = _page == PageId.Apps;
+                Do(first ? PadEvent.PageLeft : PadEvent.PageRight);
+                break;
+            case "PS": Native.TapWin(); break;
+        }
+    }
+
+    private void LightHint(DrawingContext dc)
+    {
+        if (!Input.Pointing || _mouse is not { } at || HintAt(at) is not { } hint) return;
+        dc.PushOpacity(0.12);
+        dc.DrawRoundedRectangle(Fore, null, hint.Box, 10, 10);
+        dc.Pop();
     }
 
     private (PageId, bool, int, object, int?, object) Selected => (_page, _inMenu, _item, Top.Selection, _power is null ? null : _powerItem, _extra.Selection);
@@ -1170,7 +1224,9 @@ internal sealed class Home
     {
         Input.Use(Device.Mouse);
         Touch();
-        if (Wake() || PressIntro() || _splash is not null) return;
+        if (Wake() || PressIntro()) return;
+        if (HintAt(p) is { } hint) { Press(hint); return; }
+        if (_splash is not null) return;
         if (_power is { } power)
         {
             // Повз меню: просто закрити, нічого під ним не натискаючи.
@@ -1321,7 +1377,8 @@ internal sealed class Home
         if (Current.More && _page != PageId.Settings) dc.DrawRectangle(_hintShade, null, new Rect(Side ? 86 * _k : 0, _h - 110 * _k, _w, 110 * _k));
         Current.DrawOver(dc);
         _confirm.Draw(dc);
-        Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _extra.IsOpen ? _extra.Hints : _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Top.Hints);
+        _hints = Hints(dc, (Side ? 150 : 100) * _k, _h - 36 * _k, false, _extra.IsOpen ? _extra.Hints : _inMenu || _power is not null ? [("✕", T("Відкрити", "Open")), ("○", T("Назад", "Back"))] : Top.Hints);
+        if (_splash is null) LightHint(dc);
         _extra.Draw(dc, () => { for (int i = 0; i < _menu.Length; i++) if (_menu[i].Extra is not null) DrawExtra(dc, i); });
         if (_powerShown > 0.01) DrawPower(dc);
         if (_messageShown > 0.01) DrawMessage(dc);

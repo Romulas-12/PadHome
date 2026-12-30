@@ -12,7 +12,12 @@ internal static class Input
     private static volatile Device _device = Device.Keys;
 
     public static bool Pad => _connected && _device == Device.Pad;
-    public static bool Mouse => _device == Device.Mouse;
+    /// <summary>Вибране показує сам курсор. Над підказкою внизу ні: вона стосується вибраного, тож його треба бачити.</summary>
+    public static bool Mouse => Pointing && !OnHint;
+    /// <summary>Керують мишею, де б не стояв курсор.</summary>
+    public static bool Pointing => _device == Device.Mouse;
+    /// <summary>Курсор стоїть на підказці внизу.</summary>
+    public static bool OnHint { get; set; }
     /// <summary>Не обов'язково з потоку інтерфейсу.</summary>
     public static event Action? Changed;
 
@@ -33,7 +38,7 @@ internal static class Input
     public static bool Moved(ref System.Windows.Point? last, System.Windows.Point now)
     {
         if (last is not { } from) { last = now; return false; }
-        if (from == now || (!Mouse && (now - from).Length <= 8)) return false;
+        if (from == now || (!Pointing && (now - from).Length <= 8)) return false;
         last = now;
         return true;
     }

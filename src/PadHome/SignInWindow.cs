@@ -22,7 +22,8 @@ internal sealed class SignInWindow
     private readonly TaskCompletionSource<bool> _done = new();
     private readonly Brush _backdrop;
     private Browser? _browser;
-    private bool _over;
+    private bool _over, _overHint;
+    private Rect _closeHint = Rect.Empty;   // підказка «Закрити» внизу
 
     /// <returns>Браузер із виконаним входом; null, якщо користувач передумав.</returns>
     public static async Task<Browser?> Show(IAccountStore store, string profile)
@@ -55,8 +56,8 @@ internal sealed class SignInWindow
             WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = _w, Height = _h, Content = _surface, ShowInTaskbar = false
         };
         _window.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) _done.TrySetResult(false); };
-        _window.MouseMove += (_, e) => { bool over = CloseBox.Contains(e.GetPosition(_surface)); if (over != _over) { _over = over; _surface.InvalidateVisual(); if (over) Sounds.Move(); } };
-        _window.MouseLeftButtonUp += (_, e) => { if (CloseBox.Contains(e.GetPosition(_surface))) _done.TrySetResult(false); };
+        _window.MouseMove += (_, e) => { var p = e.GetPosition(_surface); bool over = CloseBox.Contains(p), hint = _closeHint.Contains(p); if (over != _over || hint != _overHint) { (_over, _overHint) = (over, hint); _surface.InvalidateVisual(); if (over || hint) Sounds.Move(); } };
+        _window.MouseLeftButtonUp += (_, e) => { var p = e.GetPosition(_surface); if (CloseBox.Contains(p) || _closeHint.Contains(p)) _done.TrySetResult(false); };
         _window.Closed += (_, _) => _done.TrySetResult(false);
     }
 
@@ -112,6 +113,7 @@ internal sealed class SignInWindow
         (string, string)[] hints = Input.Pad
             ? [(T("Правий стик", "Right stick"), T("Курсор", "Cursor")), ("R2", T("Натиснути", "Click")), (T("Лівий стик", "Left stick"), T("Гортати", "Scroll")), ("△", T("Клавіатура", "Keyboard")), ("○", T("Закрити", "Close"))]
             : [("○", T("Закрити", "Close"))];
-        Hints(dc, bar.X, _h - 46 * _k, false, hints);
+        _closeHint = Hints(dc, bar.X, _h - 46 * _k, false, hints).Find(h => h.Button == "○")?.Box ?? Rect.Empty;
+        if (_overHint) { dc.PushOpacity(0.12); dc.DrawRoundedRectangle(Fore, null, _closeHint, 10, 10); dc.Pop(); }
     }
 }

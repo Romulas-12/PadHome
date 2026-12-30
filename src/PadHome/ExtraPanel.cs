@@ -68,7 +68,7 @@ internal sealed class ExtraPanel(Func<IExtra, Rect> anchor)
             var hints = new List<(string, string)>();
             if (line?.Slide is not null) hints.Add(("◂ ▸", T("Гучність", "Volume")));
             if ((id == UpId ? v.Up?.Verb : line?.Press is not null ? line.Verb : v.Buttons.FirstOrDefault(b => b.Id == id)?.Verb) is { Length: > 0 } verb) hints.Add(("✕", verb));
-            if (v.Reading && !Input.Mouse) hints.Add((Input.Pad ? "▴ ▾" : "↑ ↓", T("Гортати", "Scroll")));
+            if (v.Reading && !Input.Pointing) hints.Add((Input.Pad ? "▴ ▾" : "↑ ↓", T("Гортати", "Scroll")));
             if (v.Quick is { } quick) hints.Add(("□", quick.Name));
             if (v.Other is { } other) hints.Add(("△", other.Name));
             if (v.Turn is not null) hints.Add(("L1 R1", v.TurnName));

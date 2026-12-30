@@ -10,6 +10,13 @@ internal sealed class Surface(Action<DrawingContext> draw) : FrameworkElement
     protected override HitTestResult HitTestCore(PointHitTestParameters p) => new PointHitTestResult(this, p.HitPoint);
 }
 
+/// <summary>Яку частину підказки натиснуто: одну з двох її кнопок чи решту.</summary>
+internal enum HintPart { Whole, First, Second }
+
+/// <summary>Підказка внизу як місце для миші.</summary>
+/// <param name="Button">Кнопка геймпада, навіть коли підписано клавішу.</param>
+internal sealed record HintBox(Rect Box, string Button, HintPart Part);
+
 /// <summary>Спільні кольори, шрифти й малювання всіх екранів.</summary>
 internal static class Paint
 {
@@ -60,9 +67,12 @@ internal static class Paint
         + items.Sum(i => (Input.Label(i.Button).Length > 1 ? Layout(Input.Label(i.Button), 15, White, Font, 0, 1).Width : 12) + 8 + Layout(i.Text, 15, Dim, Font, 0, 1).Width);
 
     /// <summary>Підказки кнопок. Знаки малюємо самі: у шрифтах вони різного розміру.</summary>
-    public static void Hints(DrawingContext dc, double x, double y, bool center, params (string Button, string Text)[] items)
+    /// <returns>Де їх можна натиснути мишею.</returns>
+    public static List<HintBox> Hints(DrawingContext dc, double x, double y, bool center, params (string Button, string Text)[] items)
     {
         const double size = 15, sign = 12, gap = 8, space = 28;
+        var boxes = new List<HintBox>();
+        var buttons = items.Select(i => i.Button).ToArray();
         items = [.. items.Select(i => (Input.Label(i.Button), i.Text))];
         var texts = items.Select(i => Layout(i.Text, size, Dim, Font, 0, 1)).ToArray();
         var signs = items.Select(i => i.Button.Length > 1 ? Layout(i.Button, size, Fore, Font, 0, 1) : null).ToArray();
@@ -83,8 +93,20 @@ internal static class Paint
             }
             else { dc.DrawLine(pen, new Point(x, top), new Point(x + sign, top + sign)); dc.DrawLine(pen, new Point(x + sign, top), new Point(x, top + sign)); }
             dc.DrawText(texts[i], new Point(x + Head(i), y));
+            double left = x - 10, text = x + Head(i) - gap / 2, right = x + Head(i) + texts[i].Width + 10;
+            void Box(double from, double to, HintPart part) => boxes.Add(new(new Rect(from, y - 7, to - from, texts[i].Height + 14), buttons[i], part));
+            if (buttons[i] is "L1 R1" or "◂ ▸" && signs[i] is { } pair)
+            {
+                // Дві кнопки в одній підказці: кожну натискають окремо.
+                double middle = x + (pair.Width + Layout(items[i].Button.Split(' ')[0], size, Fore, Font, 0, 1).Width - Layout(items[i].Button.Split(' ')[1], size, Fore, Font, 0, 1).Width) / 2;
+                Box(left, middle, HintPart.First);
+                Box(middle, text, HintPart.Second);
+                Box(text, right, HintPart.Whole);
+            }
+            else Box(left, right, HintPart.Whole);
             x += Head(i) + texts[i].Width + space;
         }
+        return boxes;
     }
 
     /// <summary>Власні значки, контуром, як решта значків Windows: геймпад з іконки PadHome і чотири віконця.</summary>
